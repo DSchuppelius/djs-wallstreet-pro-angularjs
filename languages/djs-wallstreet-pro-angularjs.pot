@@ -185,3 +185,11 @@ msgstr ""
 
 msgid "Toggle panel"
 msgstr ""
+
+#: includes/charts.php
+msgid "The data for this chart could not be loaded."
+msgstr ""
+
+#: includes/charts.php
+msgid "No data for this chart."
+msgstr ""
