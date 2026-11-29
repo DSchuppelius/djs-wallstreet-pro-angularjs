@@ -4,7 +4,7 @@ Plugin Name: DJS-Wallstreet-Pro AngularJS
 Plugin URI: https://github.com/DSchuppelius/djs-wallstreet-pro-angularjs
 Update URI: https://github.com/DSchuppelius/djs-wallstreet-pro-angularjs/releases/latest/
 Description: Adds AngularJS-Options to WordPress
-Version: 1.3.0
+Version: 1.3.1
 Author: Daniel Joerg Schuppelius
 Author URI: https://schuppelius.org
 License: GNU General Public License v3 or later
@@ -42,7 +42,7 @@ if (!class_exists('DJS_Wallstreet_Pro_AngularJS') && class_exists('DJS_Base')) {
         protected function setup_globals() {
             parent::setup_globals();
             /** Versions **********************************************************/
-            $this->version = '1.3.0';
+            $this->version = '1.3.1';
             $this->db_version = 'none';
         }
 

@@ -1,5 +1,10 @@
 ### Versionhistory
 
+#### Version 1.3.1:
+    1. Stylesheets of the plugin carry the date of their last change as version. Without it a
+       changed file stayed in the browser cache of visitors for up to four weeks - the fixed
+       side panels could then not be opened until the page was reloaded without cache
+
 #### Version 1.3.0:
     1. Charts with Chart.js 4.6.2, served locally (no CDN) and only on pages that contain a chart
        1. Shortcode [djs-chart] (bar, hbar, line, area, pie, doughnut) - data from attributes,
