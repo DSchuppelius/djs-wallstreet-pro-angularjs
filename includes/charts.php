@@ -1,0 +1,146 @@
+<?php
+/*
+ * Created on   : Sun Nov 29 2026
+ * Author       : Daniel Jörg Schuppelius
+ * Author Uri   : https://schuppelius.org
+ * Filename     : charts.php
+ * License      : GNU General Public License v3 or later
+ * License Uri  : http://www.gnu.org/licenses/gpl.html
+ *
+ * Diagramme mit Chart.js - lokal ausgeliefert (kein CDN) und im Aussehen des Themes
+ * (assets/js/djs-charts.js). Geladen wird nur auf Seiten, die ein Diagramm enthalten:
+ *   - Shortcode [djs-chart ...] oder <canvas data-djs-chart ...> (ohne eigenes Skript)
+ *   - Beitraege mit eigenem Skript (new Chart(...)); deren <script src=".../chart.js"> von einem
+ *     CDN wird durch die lokale Datei ersetzt
+ */
+
+const DJS_CHARTJS_VERSION = "4.6.2";
+
+/**
+ * Enthaelt die aktuelle Seite ein Diagramm? Rueckgabe: "" (nein), "declarative" (nur
+ * [djs-chart] / data-djs-chart) oder "script" (ein Beitrag zeichnet selbst - Chart.js muss dann
+ * schon im <head> bereitstehen). Eigene Faelle meldet der Filter "djs_charts_needed".
+ */
+function djs_charts_needed(): string {
+    static $needed = null;
+    if ($needed !== null) {
+        return $needed;
+    }
+
+    global $wp_query;
+    $texts = [];
+    foreach (($wp_query->posts ?? []) as $queried) {
+        $texts[] = (string) ($queried->post_content ?? "");
+    }
+    foreach (["widget_text", "widget_custom_html", "widget_block"] as $option) {
+        $texts[] = (string) maybe_serialize(get_option($option, []));
+    }
+
+    $needed = "";
+    foreach ($texts as $text) {
+        if ($text === "") {
+            continue;
+        }
+        if (preg_match('/new\s+Chart\s*\(|' . djs_charts_cdn_pattern(false) . '/i', $text)) {
+            $needed = "script";
+            break;
+        }
+        if (preg_match('/\[djs-chart[\s\]]|data-djs-chart/i', $text)) {
+            $needed = "declarative";
+        }
+    }
+
+    return $needed = (string) apply_filters("djs_charts_needed", $needed);
+}
+
+/** <script>-Aufrufe von Chart.js bei jsDelivr, cdnjs oder unpkg (mit oder ohne Version). */
+function djs_charts_cdn_pattern(bool $whole_tag = true): string {
+    $src = '(?:https?:)?\/\/(?:cdn\.jsdelivr\.net\/npm\/chart\.js|cdnjs\.cloudflare\.com\/ajax\/libs\/Chart\.js|unpkg\.com\/chart\.js)[^"\'\s>]*';
+    return $whole_tag ? '/<script\b[^>]*\bsrc\s*=\s*["\']' . $src . '["\'][^>]*>\s*<\/script>/i' : $src;
+}
+
+function djs_charts_enqueue(): void {
+    $needed = is_admin() ? "" : djs_charts_needed();
+    if ($needed === "") {
+        return;
+    }
+    $in_head = $needed === "script";
+    $args    = $in_head ? false : ["strategy" => "defer", "in_footer" => true];
+    $file    = "js/djs-charts.js";
+    $css     = "css/charts.css";
+
+    wp_enqueue_script("chartjs", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/chartjs/chart.umd.min.js", [], DJS_CHARTJS_VERSION, $args);
+    wp_enqueue_script("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, ["chartjs"], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
+    wp_enqueue_style("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $css, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $css));
+}
+add_action("wp_enqueue_scripts", "djs_charts_enqueue", 6);
+
+/* Chart.js liegt lokal bereit: der Aufruf beim CDN im Beitrag entfaellt (kein Abruf bei Dritten). */
+function djs_charts_strip_cdn($content) {
+    if (!is_string($content) || stripos($content, "chart.js") === false || !wp_script_is("chartjs", "enqueued")) {
+        return $content;
+    }
+    return preg_replace(djs_charts_cdn_pattern(), "", $content) ?? $content;
+}
+add_filter("the_content", "djs_charts_strip_cdn", 1);
+add_filter("widget_text", "djs_charts_strip_cdn", 1);
+add_filter("widget_block_content", "djs_charts_strip_cdn", 1);
+
+/**
+ * [djs-chart type="bar" labels="A,B,C" values="1;2;3" title="..."]
+ * [djs-chart type="bar" src="https://.../daten.php" label-key="country" value-keys="count:Angriffe"]
+ * [djs-chart type="line" table="next"]   (zeichnet die folgende Tabelle)
+ *
+ * type: bar, hbar, line, area, pie, doughnut. Weitere Attribute: series, unit, stacked, height
+ * (z. B. "24rem"), class, id. Werte mit Komma als Dezimalzeichen mit ";" trennen.
+ */
+function djs_chart_shortcode($atts): string {
+    $a = shortcode_atts([
+        "type"       => "bar",
+        "labels"     => "",
+        "values"     => "",
+        "series"     => "",
+        "src"        => "",
+        "label-key"  => "",
+        "value-keys" => "",
+        "table"      => "",
+        "title"      => "",
+        "unit"       => "",
+        "stacked"    => "",
+        "height"     => "",
+        "class"      => "",
+        "id"         => "",
+    ], $atts, "djs-chart");
+
+    $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "pie", "doughnut"], true) ? strtolower($a["type"]) : "bar";
+    $data = ["djs-chart" => $type];
+    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit"] as $key) {
+        if ($a[$key] !== "") {
+            // Der Editor macht aus Anfuehrungszeichen in Attributen typografische - fuer JSON zurueck
+            $data[$key] = str_replace(["&#8220;", "&#8221;", "&#8243;", "“", "”", "″"], '"', $a[$key]);
+        }
+    }
+    if ($a["src"] !== "") {
+        $data["src"] = esc_url_raw($a["src"], ["http", "https"]);
+    }
+    if ($a["stacked"] !== "" && !in_array(strtolower($a["stacked"]), ["0", "false", "no"], true)) {
+        $data["stacked"] = "true";
+    }
+
+    $attributes = "";
+    foreach ($data as $key => $value) {
+        $attributes .= ' data-' . $key . '="' . esc_attr($value) . '"';
+    }
+    $style = preg_match('/^\d+(\.\d+)?(px|rem|em|vh)$/', $a["height"]) ? ' style="--djs-chart-h:' . $a["height"] . ";--djs-chart-h-mobile:" . $a["height"] . '"' : "";
+    $class = "djs-chart djs-chart--" . $type . ($a["class"] !== "" ? " " . implode(" ", array_map("sanitize_html_class", preg_split('/\s+/', trim($a["class"])))) : "");
+
+    $html  = '<figure class="' . esc_attr($class) . '"' . ($a["id"] !== "" ? ' id="' . esc_attr($a["id"]) . '"' : "") . $style . ">";
+    if ($a["title"] !== "") {
+        $html .= '<figcaption class="djs-chart__title">' . esc_html($a["title"]) . "</figcaption>";
+    }
+    $html .= '<div class="djs-chart__plot"><canvas' . $attributes . "></canvas></div>";
+    $html .= '<p class="djs-chart__note djs-chart__note--failed">' . esc_html__("The data for this chart could not be loaded.", DJS_ANGULARJS_PLUGIN) . "</p>";
+    $html .= '<p class="djs-chart__note djs-chart__note--empty">' . esc_html__("No data for this chart.", DJS_ANGULARJS_PLUGIN) . "</p>";
+    return $html . "</figure>";
+}
+add_shortcode("djs-chart", "djs_chart_shortcode");

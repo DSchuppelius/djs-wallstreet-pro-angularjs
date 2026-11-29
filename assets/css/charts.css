@@ -1,0 +1,82 @@
+/*
+ * Diagramme ([djs-chart] / <canvas data-djs-chart>, siehe assets/js/djs-charts.js).
+ * Farben und Abstaende kommen vom Theme (CSS-Variablen), mit Rueckfall fuer andere Themes.
+ */
+.djs-chart {
+    margin: 1.5rem 0;
+    padding: 1rem 1rem 0.75rem;
+    border: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+    border-radius: var(--radius-small, 0.6rem);
+    background: var(--glass-tile, color-mix(in oklab, currentColor 4%, transparent));
+}
+
+.djs-chart__title {
+    margin: 0 0 0.75rem;
+    font-size: 1.05rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: left;
+}
+
+/* Chart.js misst diesen Kasten aus: feste Hoehe, Breite folgt der Spalte */
+.djs-chart__plot {
+    position: relative;
+    height: var(--djs-chart-h, 22rem);
+    min-width: 0;
+}
+
+.djs-chart--pie .djs-chart__plot,
+.djs-chart--doughnut .djs-chart__plot {
+    max-width: 30rem;
+    margin-inline: auto;
+}
+
+.djs-chart__plot > canvas {
+    display: block;
+    max-width: 100%;
+}
+
+.djs-chart__note {
+    display: none;
+    margin: 0;
+    padding: 2rem 0;
+    text-align: center;
+    opacity: 0.75;
+}
+
+.djs-chart.is-failed .djs-chart__plot,
+.djs-chart.is-empty .djs-chart__plot {
+    display: none;
+}
+
+.djs-chart.is-failed .djs-chart__note--failed,
+.djs-chart.is-empty .djs-chart__note--empty {
+    display: block;
+}
+
+.djs-chart.is-loading .djs-chart__plot {
+    opacity: 0.4;
+}
+
+/* Diagramme, die ein Beitrag mit eigenem Skript zeichnet: nie breiter als die Spalte */
+.entry-content canvas {
+    max-width: 100%;
+}
+
+@media (max-width: 40rem) {
+    .djs-chart {
+        padding: 0.75rem 0.5rem 0.5rem;
+    }
+
+    .djs-chart__plot {
+        height: var(--djs-chart-h-mobile, 18rem);
+    }
+}
+
+@media print {
+    .djs-chart {
+        border-color: #ccc;
+        background: none;
+        break-inside: avoid;
+    }
+}

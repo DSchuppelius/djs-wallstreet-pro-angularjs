@@ -1,5 +1,16 @@
 ### Versionhistory
 
+#### Version 1.3.0:
+    1. Charts with Chart.js 4.6.2, served locally (no CDN) and only on pages that contain a chart
+       1. Shortcode [djs-chart] (bar, hbar, line, area, pie, doughnut) - data from attributes,
+          from an address that returns JSON or from a table in the post
+       2. <canvas data-djs-chart> redraws when its values change (AngularJS calculators)
+       3. Look of the theme: font, text and grid colors, light and dark scheme; a single series
+          in the theme color, several series in a fixed palette
+       4. Posts that draw with a script of their own keep working: their <script> call to
+          Chart.js at a CDN is replaced by the local file
+    2. AngularJS is only loaded on pages that use it; the panel switches work without AngularJS
+
 #### Version 1.2.3:
     1. Change design of main class
     2. Add symbolic fonts (localy stored)
