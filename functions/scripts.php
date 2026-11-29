@@ -7,20 +7,27 @@
  * License      : GNU General Public License v3 or later
  * License Uri  : http://www.gnu.org/licenses/gpl.html
  */
+// Stylesheets mit dem Aenderungsdatum der Datei als Version: Das Theme entfernt die WordPress-Version
+// aus den Adressen, ohne eigene Version blieb eine geaenderte Datei beim Besucher bis zu vier Wochen
+// im Browser-Cache (z. B. Randleisten nach der Umstellung der Schalter nicht mehr aufklappbar).
+function angularjs_plugin_enqueue_style(string $handle, string $file): void {
+    wp_enqueue_style($handle, DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file));
+}
+
 function angularjs_plugin_styles() {
     $current_setup = AangularJS_Plugin_Setup::instance();
 
     if($current_setup->get("symbolfonts_enabled")) {
-        wp_enqueue_style("font-awesome",                    DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "css/fonts/font-awesome/css/all.min.css");
-        wp_enqueue_style("icon_font-faces",                 DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "css/fonts/icon_font-faces.css");
+        angularjs_plugin_enqueue_style("font-awesome",      "css/fonts/font-awesome/css/all.min.css");
+        angularjs_plugin_enqueue_style("icon_font-faces",   "css/fonts/icon_font-faces.css");
     }
 
     if($current_setup->get("customcolor_enabled") != "#cccccc" || $current_setup->get("customtextcolor_enabled") != "#ffffff") {
         add_action('wp_head', 'widget_colorsettings');
     }
 
-    wp_enqueue_style("angularjs-widget-area",               DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "css/widget-area.css");
-    wp_enqueue_style("angularjs-font",                      DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "css/fonts/font.css");
+    angularjs_plugin_enqueue_style("angularjs-widget-area", "css/widget-area.css");
+    angularjs_plugin_enqueue_style("angularjs-font",        "css/fonts/font.css");
 }
 add_action('wp_enqueue_scripts', 'angularjs_plugin_styles');
 
