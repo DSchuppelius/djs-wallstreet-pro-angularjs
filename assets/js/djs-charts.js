@@ -12,7 +12,8 @@
  *    eigenem Skript zeichnet (new Chart(...)): Schrift und Textfarbe der Seite, zurueckhaltendes
  *    Raster, Farben fuer Datenreihen ohne eigene Farbe, helles/dunkles Schema.
  * 2. Diagramme ohne eigenes Skript: <canvas data-djs-chart="bar" ...> bzw. Shortcode [djs-chart].
- *      data-djs-chart   bar | hbar | line | area | pie | doughnut
+ *      data-djs-chart   bar | hbar | line | area | combo | pie | doughnut | polar | radar |
+ *                       scatter | bubble
  *      data-labels      Beschriftungen: "A,B,C" oder JSON
  *      data-values      Werte: JSON ([1,2,3] oder [[1,2],[3,4]] fuer mehrere Reihen) oder "1;2;3"
  *      data-series      Namen der Reihen: "2024,2025" oder JSON
@@ -23,6 +24,20 @@
  *                       Beschriftung, weitere Spalten = Reihen, Kopfzeile = Namen)
  *      data-unit        Einheit hinter den Werten (" EUR", " %")
  *      data-stacked     gestapelte Balken/Flaechen
+ *      data-x-title, data-y-title   Beschriftung der Achsen
+ *      data-log         logarithmische Achse: "y" (auch "true"), "x" oder "xy"
+ *      data-min, data-max           Grenzen der Werteachse (data-x-min, data-x-max: Punktwolke)
+ *      data-lines       combo: Reihen, die als Linie laufen - Nummern oder Namen (sonst die letzte)
+ *      data-unit2       combo: Einheit der Linien; sie bekommen dann eine eigene Achse rechts
+ *    Punktwolke (scatter) und Blasen (bubble) - jeder Punkt hat x und y, Blasen dazu eine Groesse:
+ *      data-x           x-Werte ("1;2;3" oder JSON); data-values sind die y-Werte
+ *      data-sizes       Groessen der Blasen
+ *      data-x-key, data-size-key    Felder bei data-src
+ *      data-x-unit      Einheit der x-Werte
+ *      data-trend       Trendgerade je Reihe (kleinste Quadrate)
+ *      Ohne data-x: sind die Beschriftungen Zahlen, sind sie die x-Werte; sonst benennen sie die
+ *      Punkte und die erste Reihe liefert x. Bei Blasen ist die letzte Reihe die Groesse.
+ *      Tabelle also: "x | y1 | y2" oder "Name | x | y" bzw. "Name | x | y | Groesse".
  *      data-title       Titel (aria-label; die sichtbare Ueberschrift setzt der Shortcode)
  *    Aendern sich data-values / data-labels (z. B. durch AngularJS: data-values="{{werte | json}}"),
  *    zeichnet das Diagramm neu.
@@ -142,11 +157,15 @@
     /* Farben fuer Datenreihen, die keine eigene mitbringen. Vom Plugin gesetzte Farben sind
        markiert und werden beim Wechsel hell/dunkel ersetzt; eigene Farben eines Skripts bleiben. */
     var OWN = "_djsAuto";
+    var TREND = "_djsTrend";
     function paint(chart) {
         var t = theme || readTheme();
         var sets = chart.data.datasets || [];
         var circular = isCircular(chart);
-        var single = sets.length === 1 && !circular;
+        var own = sets.filter(function (set) {
+            return !set[TREND];
+        }).length;
+        var single = own === 1 && !circular;
         sets.forEach(function (set, i) {
             var auto = set[OWN] || (set.backgroundColor === undefined && set.borderColor === undefined);
             if (!auto) {
@@ -155,18 +174,23 @@
             set[OWN] = true;
             if (circular) {
                 var n = (set.data || []).length;
+                var solid = chart.config.type === "polarArea" ? 0.78 : 1;
                 set.backgroundColor = Array.from({ length: n }, function (_, k) {
-                    return css(t.series[k % t.series.length]);
+                    return css(t.series[k % t.series.length], solid);
                 });
                 set.borderColor = css(t.surface);
                 set.hoverBorderColor = css(t.surface);
                 return;
             }
-            var color = single ? t.primary : t.series[i % t.series.length];
+            // Eine Trendgerade traegt die Farbe ihrer Reihe
+            var at = set[TREND] ? set._djsOf : i;
+            var color = single ? t.primary : t.series[at % t.series.length];
             var type = set.type || chart.config.type;
             var line = type === "line" || type === "radar";
+            // Punkte und Blasen ueberdecken sich: durchscheinend, damit Haeufungen sichtbar bleiben
+            var alpha = type === "bubble" ? 0.45 : type === "scatter" ? 0.7 : 0.85;
             set.borderColor = css(color);
-            set.backgroundColor = line ? css(color, set.fill ? 0.18 : 1) : css(color, 0.85);
+            set.backgroundColor = line ? css(color, set.fill ? 0.18 : 1) : css(color, alpha);
             set.hoverBackgroundColor = css(color);
             if (line) {
                 set.pointBackgroundColor = css(color);
@@ -264,7 +288,11 @@
         var values = list(el.dataset.values);
         var rows = values.length && Array.isArray(values[0]) ? values : values.length ? [values] : [];
         var names = list(el.dataset.series);
+        var x = list(el.dataset.x);
+        var sizes = list(el.dataset.sizes);
         return {
+            x: x.length ? x.map(num) : null,
+            sizes: sizes.length ? sizes.map(num) : null,
             labels: list(el.dataset.labels),
             series: rows.map(function (row, i) {
                 return { name: names[i] || "", data: row.map(num) };
@@ -306,7 +334,7 @@
                 s.data.push(row.cells[i + 1] ? num(row.cells[i + 1].textContent, true) : null);
             });
         });
-        return { labels: labels, series: series };
+        return { labels: labels, series: series, labelName: head.length ? head[0].textContent.trim() : "", localized: true };
     }
 
     function fromJson(el, json) {
@@ -316,9 +344,18 @@
             var parts = String(entry).split(":");
             return { key: parts[0].trim(), name: (parts[1] || "").trim() };
         });
+        var column = function (key) {
+            return key
+                ? items.map(function (item) {
+                      return num(item[key]);
+                  })
+                : null;
+        };
         return {
+            x: column(el.dataset.xKey),
+            sizes: column(el.dataset.sizeKey),
             labels: items.map(function (item) {
-                return String(item[labelKey]);
+                return item[labelKey] == null ? "" : String(item[labelKey]);
             }),
             series: keys.map(function (k) {
                 return {
@@ -331,30 +368,261 @@
         };
     }
 
+    var TYPES = { hbar: "bar", area: "line", combo: "bar", polar: "polarArea" };
+
+    function flag(el, name) {
+        var value = el.getAttribute("data-" + name);
+        return value !== null && value !== "false" && value !== "0";
+    }
+
+    function limit(el, name) {
+        var value = el.getAttribute("data-" + name);
+        return value === null || value === "" ? undefined : (num(value) === null ? undefined : num(value));
+    }
+
+    function axisTitle(text) {
+        return { display: !!text, text: text || "" };
+    }
+
+    /** Achse mit Zahlen. Logarithmisch: je Zehnerstufe nur 1, 2 und 5 beschriften - ueber mehr
+     *  als zwei Zehnerstufen hinweg nur die Zehnerpotenzen. */
+    function numberAxis(format, log, extra) {
+        var axis = {
+            type: log ? "logarithmic" : "linear",
+            border: { display: false },
+            ticks: {
+                maxRotation: 0,
+                callback: function (value) {
+                    if (!log) return format(value);
+                    var lead = Math.round((value / Math.pow(10, Math.floor(Math.log10(value)))) * 1e6) / 1e6;
+                    var wide = this.min > 0 && this.max / this.min > 100;
+                    return lead === 1 || (!wide && (lead === 2 || lead === 5)) ? format(value) : "";
+                },
+            },
+        };
+        Object.keys(extra || {}).forEach(function (key) {
+            if (extra[key] !== undefined) axis[key] = extra[key];
+        });
+        return axis;
+    }
+
+    /** Punktwolke / Blasen: aus Beschriftungen und Reihen werden Punkte (siehe Kopf der Datei). */
+    function points(kind, data) {
+        var series = data.series.slice();
+        var labels = data.labels || [];
+        var named = labels.some(function (label) {
+            return label !== "" && label != null;
+        });
+        var names = named ? labels : null;
+        var x = data.x;
+        var xName = "";
+        if (!x && named) {
+            var parsed = labels.map(function (label) {
+                return num(label, data.localized);
+            });
+            if (
+                parsed.every(function (value) {
+                    return value !== null;
+                })
+            ) {
+                x = parsed;
+                xName = data.labelName || "";
+                names = null;
+            }
+        }
+        if (!x && series.length > 1) {
+            var first = series.shift();
+            x = first.data;
+            xName = first.name;
+        }
+        if (!x) return null;
+        var sizes = null;
+        var sizeName = "";
+        if (kind === "bubble") {
+            if (data.sizes) {
+                sizes = data.sizes;
+            } else if (series.length > 1) {
+                var last = series.pop();
+                sizes = last.data;
+                sizeName = last.name;
+            }
+        }
+        var largest = (sizes || []).reduce(function (max, value) {
+            return Math.max(max, Math.abs(value || 0));
+        }, 0);
+        return {
+            xName: xName,
+            sizeName: sizeName,
+            series: series.map(function (s) {
+                var list = [];
+                s.data.forEach(function (y, k) {
+                    if (y === null || x[k] === null || x[k] === undefined) return;
+                    var point = { x: x[k], y: y, name: names ? names[k] : "" };
+                    if (kind === "bubble") {
+                        var size = sizes ? sizes[k] : null;
+                        point.v = size;
+                        // Die Flaeche der Blase folgt dem Wert, nicht ihr Halbmesser
+                        point.r = size === null || size === undefined || !largest ? 6 : 4 + 18 * Math.sqrt(Math.abs(size) / largest);
+                    }
+                    list.push(point);
+                });
+                return { name: s.name, data: list };
+            }),
+        };
+    }
+
+    /** Trendgerade (kleinste Quadrate). Auf einer logarithmischen Achse wird mit dem Logarithmus
+     *  gerechnet (Potenz- bzw. Exponentialverlauf) - im Bild bleibt es eine Gerade. */
+    function trendLine(list, logX, logY) {
+        var fx = function (v) {
+            return logX ? Math.log10(v) : v;
+        };
+        var fy = function (v) {
+            return logY ? Math.log10(v) : v;
+        };
+        var n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, min = Infinity, max = -Infinity;
+        list.forEach(function (p) {
+            if ((logX && p.x <= 0) || (logY && p.y <= 0)) return;
+            var x = fx(p.x);
+            var y = fy(p.y);
+            n++;
+            sx += x;
+            sy += y;
+            sxx += x * x;
+            sxy += x * y;
+            min = Math.min(min, x);
+            max = Math.max(max, x);
+        });
+        var spread = n * sxx - sx * sx;
+        if (n < 2 || !spread || min === max) return null;
+        var slope = (n * sxy - sx * sy) / spread;
+        var offset = (sy - slope * sx) / n;
+        return [min, max].map(function (x) {
+            var y = slope * x + offset;
+            return { x: logX ? Math.pow(10, x) : x, y: logY ? Math.pow(10, y) : y };
+        });
+    }
+
+    function configPoints(el, kind, data) {
+        var p = points(kind, data);
+        if (!p) return null;
+        var log = (el.dataset.log || "").toLowerCase();
+        var logX = log.indexOf("x") >= 0;
+        var logY = log.indexOf("y") >= 0 || log === "true" || log === "1";
+        var unit = el.dataset.unit || "";
+        var xUnit = el.dataset.xUnit || "";
+        var fy = function (value) {
+            return number.format(value) + unit;
+        };
+        var fx = function (value) {
+            return number.format(value) + xUnit;
+        };
+        var xTitle = el.dataset.xTitle || p.xName;
+        var yTitle = el.dataset.yTitle || (p.series.length === 1 ? p.series[0].name : "");
+        var datasets = p.series.map(function (s) {
+            return { label: s.name, data: s.data, pointRadius: 4, pointHoverRadius: 6 };
+        });
+        if (flag(el, "trend")) {
+            p.series.forEach(function (s, i) {
+                var line = trendLine(s.data, logX, logY);
+                if (!line) return;
+                var set = { type: "line", label: s.name, data: line, _djsOf: i, borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0, fill: false, tension: 0, order: 1 };
+                set[TREND] = true;
+                datasets.push(set);
+            });
+        }
+        return {
+            type: kind,
+            data: { datasets: datasets },
+            options: {
+                maintainAspectRatio: false,
+                interaction: { mode: "nearest", intersect: true },
+                plugins: {
+                    legend: {
+                        display: p.series.length > 1,
+                        labels: {
+                            filter: function (item, chartData) {
+                                return !chartData.datasets[item.datasetIndex][TREND];
+                            },
+                        },
+                    },
+                    tooltip: {
+                        filter: function (item) {
+                            return !item.dataset[TREND];
+                        },
+                        callbacks: {
+                            title: function (items) {
+                                return items.length ? items[0].raw.name || items[0].dataset.label || "" : "";
+                            },
+                            label: function (ctx) {
+                                var lines = [];
+                                var yName = yTitle || ctx.dataset.label || "y";
+                                if (ctx.raw.name && ctx.dataset.label && yName !== ctx.dataset.label) lines.push(ctx.dataset.label);
+                                lines.push((xTitle || "x") + ": " + fx(ctx.raw.x));
+                                lines.push(yName + ": " + fy(ctx.raw.y));
+                                if (ctx.raw.v !== null && ctx.raw.v !== undefined) lines.push((p.sizeName ? p.sizeName + ": " : "") + number.format(ctx.raw.v));
+                                return lines;
+                            },
+                        },
+                    },
+                },
+                scales: {
+                    x: numberAxis(fx, logX, { title: axisTitle(xTitle), min: limit(el, "x-min"), max: limit(el, "x-max") }),
+                    y: numberAxis(fy, logY, { title: axisTitle(yTitle), min: limit(el, "min"), max: limit(el, "max") }),
+                },
+            },
+        };
+    }
+
     function config(el, data) {
         var kind = (el.dataset.djsChart || "bar").toLowerCase();
-        var type = { hbar: "bar", area: "line" }[kind] || kind;
-        var circular = type === "pie" || type === "doughnut";
+        if (kind === "scatter" || kind === "bubble") {
+            return configPoints(el, kind, data);
+        }
+        if (!data.labels.length) return null;
+        var type = TYPES[kind] || kind;
+        var circular = type === "pie" || type === "doughnut" || type === "polarArea";
+        var radial = type === "polarArea" || type === "radar";
         var unit = el.dataset.unit || "";
-        var stacked = el.hasAttribute("data-stacked") && el.dataset.stacked !== "false";
+        var unit2 = kind === "combo" ? el.dataset.unit2 || "" : "";
+        var stacked = flag(el, "stacked");
         var horizontal = kind === "hbar";
+        var log = !!el.dataset.log && el.dataset.log !== "false";
         var fmt = function (value) {
             return number.format(value) + unit;
         };
+        var fmt2 = function (value) {
+            return number.format(value) + unit2;
+        };
+
+        // Kombi: welche Reihen laufen als Linie ueber den Balken?
+        var lines = {};
+        if (kind === "combo") {
+            var wanted = list(el.dataset.lines);
+            data.series.forEach(function (s, i) {
+                var hit = wanted.length
+                    ? wanted.some(function (entry) {
+                          return String(entry) === s.name || Number(entry) === i + 1;
+                      })
+                    : data.series.length > 1 && i === data.series.length - 1;
+                if (hit) lines[i] = true;
+            });
+        }
+
         var options = {
             // Die Hoehe gibt der Kasten .djs-chart__plot vor (CSS), nicht das Seitenverhaeltnis
             maintainAspectRatio: false,
             indexAxis: horizontal ? "y" : "x",
-            interaction: circular ? { mode: "nearest", intersect: true } : { mode: "index", intersect: false, axis: horizontal ? "y" : "x" },
+            interaction: circular || radial ? { mode: "nearest", intersect: true } : { mode: "index", intersect: false, axis: horizontal ? "y" : "x" },
             plugins: {
                 legend: { display: circular || data.series.length > 1 },
                 tooltip: {
                     callbacks: {
                         label: function (ctx) {
                             var name = circular ? ctx.label : ctx.dataset.label;
-                            var value = circular ? ctx.parsed : horizontal ? ctx.parsed.x : ctx.parsed.y;
-                            var text = (name ? name + ": " : "") + fmt(value);
-                            if (circular) {
+                            var value = typeof ctx.parsed === "number" ? ctx.parsed : radial ? ctx.parsed.r : horizontal ? ctx.parsed.x : ctx.parsed.y;
+                            var text = (name ? name + ": " : "") + (ctx.dataset.yAxisID === "y2" ? fmt2 : fmt)(value);
+                            if (circular && !radial) {
                                 var total = ctx.dataset.data.reduce(function (a, b) {
                                     return a + (b || 0);
                                 }, 0);
@@ -366,19 +634,50 @@
                 },
             },
         };
-        if (!circular) {
-            var valueAxis = { beginAtZero: type === "bar" || stacked, stacked: stacked, ticks: { callback: fmt }, border: { display: false } };
-            var labelAxis = { stacked: stacked, grid: { display: false } };
+        if (kind === "combo") {
+            // Linien liegen ueber den Balken (order) - die Legende behaelt die Reihenfolge der Reihen
+            options.plugins.legend.labels = {
+                sort: function (a, b) {
+                    return a.datasetIndex - b.datasetIndex;
+                },
+            };
+        }
+        if (radial) {
+            options.scales = { r: { beginAtZero: true, min: limit(el, "min"), max: limit(el, "max"), ticks: { callback: fmt, showLabelBackdrop: false, z: 1 } } };
+        } else if (!circular) {
+            var valueAxis = numberAxis(fmt, log, {
+                beginAtZero: !log && (type === "bar" || stacked),
+                stacked: stacked,
+                min: limit(el, "min"),
+                max: limit(el, "max"),
+                title: axisTitle(horizontal ? el.dataset.xTitle : el.dataset.yTitle),
+            });
+            var labelAxis = { stacked: stacked, grid: { display: false }, title: axisTitle(horizontal ? el.dataset.yTitle : el.dataset.xTitle) };
             options.scales = horizontal ? { x: valueAxis, y: labelAxis } : { x: labelAxis, y: valueAxis };
+            if (unit2 && Object.keys(lines).length) {
+                // Linien mit eigener Einheit: Achse rechts, ohne zweites Raster
+                options.scales.y2 = numberAxis(fmt2, false, { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } });
+            }
         }
         return {
             type: type,
             data: {
                 labels: data.labels,
-                datasets: data.series.map(function (s) {
+                datasets: data.series.map(function (s, i) {
                     var set = { label: s.name, data: s.data };
                     if (kind === "area") set.fill = stacked ? "stack" : "origin";
-                    if (circular) set.hoverOffset = 6;
+                    if (type === "radar") set.fill = true;
+                    if (circular && !radial) set.hoverOffset = 6;
+                    if (kind === "combo") {
+                        if (lines[i]) {
+                            set.type = "line";
+                            set.order = 0;
+                            set.stack = "djs-line-" + i;
+                            if (options.scales.y2) set.yAxisID = "y2";
+                        } else {
+                            set.order = 1;
+                        }
+                    }
                     return set;
                 }),
             },
@@ -390,13 +689,21 @@
 
     function draw(el, data) {
         var holder = el.closest(".djs-chart");
-        if (!data || !data.series.length || !data.labels.length) {
-            if (holder) holder.classList.add("is-empty");
+        var cfg = data && data.series.length ? config(el, data) : null;
+        var filled =
+            cfg &&
+            cfg.data.datasets.some(function (set) {
+                return set.data.length > 0;
+            });
+        if (!filled) {
+            if (holder) {
+                holder.classList.remove("is-loading");
+                holder.classList.add("is-empty");
+            }
             return;
         }
         if (holder) holder.classList.remove("is-empty", "is-loading");
         var chart = charts.get(el);
-        var cfg = config(el, data);
         if (chart && chart.config.type === cfg.type && chart.data.datasets.length === cfg.data.datasets.length) {
             chart.data.labels = cfg.data.labels;
             chart.data.datasets.forEach(function (set, i) {
@@ -414,7 +721,7 @@
 
     function pending(el) {
         // AngularJS hat die Platzhalter noch nicht ersetzt
-        return /\{\{/.test((el.dataset.values || "") + (el.dataset.labels || ""));
+        return /\{\{/.test((el.dataset.values || "") + (el.dataset.labels || "") + (el.dataset.x || "") + (el.dataset.sizes || ""));
     }
 
     function refresh(el) {
@@ -456,7 +763,7 @@
                 timer = window.setTimeout(function () {
                     refresh(el);
                 }, 40);
-            }).observe(el, { attributes: true, attributeFilter: ["data-values", "data-labels", "data-series", "data-djs-chart"] });
+            }).observe(el, { attributes: true, attributeFilter: ["data-values", "data-labels", "data-series", "data-x", "data-sizes", "data-djs-chart"] });
             refresh(el);
         });
     }
