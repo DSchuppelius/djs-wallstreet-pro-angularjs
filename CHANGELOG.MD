@@ -1,5 +1,13 @@
 ### Versionhistory
 
+#### Version 1.7.1:
+    1. Fix: character codes from HTML (&#8230; &amp; &euro;) in texts that reach a chart or a
+       drawing from a script, from JSON or from AngularJS were shown literally. They are now
+       drawn as characters - in labels, series names, titles, axis titles, units and point
+       names of charts (also of charts a post draws with a script of its own) and in all texts
+       of the drawing area. Text that came through HTML (shortcode, attribute, table) was
+       already right
+
 #### Version 1.7.0:
     1. Drawing area: circuit diagrams
        1. d.part(type, x1, y1, x2, y2, { name, value }) draws a symbol between two points, in
