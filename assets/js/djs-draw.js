@@ -40,6 +40,7 @@
  * Schutz: Ein Befehl mit einem nicht endlichen Wert wird ausgelassen. Ohne gueltige Ausdehnung
  * bleibt die Flaeche leer und versteckt. Nach 2.000 Befehlen werden weitere ausgelassen, dann
  * ist d.full === true. Fehler der Zeichenflaeche halten den Rechner nie an.
+ * Texte: Zeichen-Codes aus HTML (&#8230; &amp; &Omega;) werden als Zeichen gezeichnet.
  *
  * Schaltbilder: nicht massstaeblich, sondern auf einem Raster. create(ziel, { width: 8, height: 4,
  * unit: 46 }) - eine Rastereinheit ist 46 px (bei wenig Platz weniger), die Symbole behalten ihre
@@ -101,6 +102,21 @@
 
     function round(value) {
         return Math.round(value * 10) / 10;
+    }
+
+    /** Zeichen-Codes aus HTML (&#8230; &amp; &euro;) als Zeichen: Auf der Zeichenflaeche gibt es
+     *  kein HTML - ein Text aus einem Skript, aus JSON oder aus AngularJS bliebe sonst woertlich
+     *  stehen. Das Ergebnis ist reiner Text, nie HTML. */
+    var decoder = null;
+    function plain(text) {
+        if (typeof text !== "string" || text.indexOf("&") < 0 || !/&(#\d+;?|#x[\da-f]+;?|[a-z][a-z\d]{1,30};)/i.test(text)) return text;
+        if (!decoder) decoder = doc.createElement("textarea");
+        // zweimal: doppelt kodierter Text (&amp;#8230;) kommt aus WordPress haeufig vor
+        for (var i = 0; i < 2 && text.indexOf("&") >= 0; i++) {
+            decoder.innerHTML = text;
+            text = decoder.value;
+        }
+        return text;
     }
 
     /** CSS-Farbe (auch var()) -> der Wert, den der Browser daraus macht */
@@ -170,6 +186,7 @@
 
     function label(ctx, x, y, text, o) {
         // x, y in Pixeln. valign: wo der Punkt am Text sitzt (middle, top = Text darunter, bottom)
+        text = plain(text);
         var size = ctx.size(o.size);
         var width = measure(text, size, ctx.family, o.bold);
         var anchor = o.anchor === "middle" || o.anchor === "end" ? o.anchor : "start";
@@ -594,7 +611,7 @@
         if (st.holder === st.plot) return; // blankes Element mit data-djs-draw: kein Platz fuer Hinweise
         var have = st.holder.querySelectorAll(":scope > .djs-draw__note");
         if (have.length === st.notes.length) {
-            for (var i = 0; i < have.length; i++) have[i].textContent = st.notes[i];
+            for (var i = 0; i < have.length; i++) have[i].textContent = plain(st.notes[i]);
             return;
         }
         have.forEach(function (el) {
@@ -603,7 +620,7 @@
         st.notes.forEach(function (text) {
             var p = doc.createElement("p");
             p.className = "djs-draw__note";
-            p.textContent = text;
+            p.textContent = plain(text);
             st.holder.insertBefore(p, st.tools || null);
         });
     }
@@ -730,7 +747,7 @@
             maxHeight: clamp(input.maxHeight, 40, 2400, 420),
             unit: clamp(input.unit, 4, 400, 0),
             yUp: !!input.yUp,
-            title: String(input.title || (caption ? caption.textContent : "") || "").slice(0, 200),
+            title: plain(String(input.title || (caption ? caption.textContent : "") || "")).slice(0, 200),
             save: input.save !== false && holder.getAttribute("data-save") !== "false",
         };
     }

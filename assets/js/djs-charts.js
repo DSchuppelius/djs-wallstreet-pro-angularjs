@@ -63,6 +63,21 @@
     var doc = document;
     var root = doc.documentElement;
 
+    /** Zeichen-Codes aus HTML (&#8230; &amp; &euro;) als Zeichen: Auf der Zeichenflaeche gibt es
+     *  kein HTML - ein Text aus einem Skript, aus JSON oder aus AngularJS bliebe sonst woertlich
+     *  stehen. Das Ergebnis ist reiner Text, nie HTML. */
+    var decoder = null;
+    function plain(text) {
+        if (typeof text !== "string" || text.indexOf("&") < 0 || !/&(#\d+;?|#x[\da-f]+;?|[a-z][a-z\d]{1,30};)/i.test(text)) return text;
+        if (!decoder) decoder = doc.createElement("textarea");
+        // zweimal: doppelt kodierter Text (&amp;#8230;) kommt aus WordPress haeufig vor
+        for (var i = 0; i < 2 && text.indexOf("&") >= 0; i++) {
+            decoder.innerHTML = text;
+            text = decoder.value;
+        }
+        return text;
+    }
+
     /* ---- Farben --------------------------------------------------------------
      * Mehrere Reihen: feste Reihenfolge aus acht Farbtoenen, je Schema eigene Stufen. Die
      * Reihenfolge haelt benachbarte Reihen auch bei Farbfehlsichtigkeit auseinander - nicht
@@ -210,10 +225,29 @@
         });
     }
 
+    /* Beschriftungen, Namen der Reihen, Titel und Achsentitel: Zeichen-Codes aufloesen */
+    function texts(chart) {
+        var labels = chart.data.labels || [];
+        for (var i = 0; i < labels.length; i++) {
+            if (typeof labels[i] === "string") labels[i] = plain(labels[i]);
+        }
+        (chart.data.datasets || []).forEach(function (set) {
+            if (typeof set.label === "string") set.label = plain(set.label);
+        });
+        var options = chart.config.options || {};
+        var title = options.plugins && options.plugins.title;
+        if (title && typeof title.text === "string") title.text = plain(title.text);
+        Object.keys(options.scales || {}).forEach(function (axis) {
+            var caption = options.scales[axis] && options.scales[axis].title;
+            if (caption && typeof caption.text === "string") caption.text = plain(caption.text);
+        });
+    }
+
     Chart.register({
         id: "djsTheme",
         beforeUpdate: function (chart) {
             paint(chart);
+            texts(chart);
         },
     });
 
@@ -258,10 +292,10 @@
 
     /* ---- Diagramme aus Attributen ---------------------------------------------- */
     var locale = root.lang || undefined;
-    var plain = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    var digits = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
     var number = {
         format: function (value) {
-            var text = plain.format(value);
+            var text = digits.format(value);
             // -0,001 rundet auf "-0"
             return text === "-0" ? "0" : text;
         },
@@ -504,7 +538,7 @@
                 var list = [];
                 s.data.forEach(function (y, k) {
                     if (y === null || x[k] === null || x[k] === undefined) return;
-                    var point = { x: x[k], y: y, name: names ? names[k] : "" };
+                    var point = { x: x[k], y: y, name: names ? plain(String(names[k])) : "" };
                     if (kind === "bubble") {
                         var size = sizes ? sizes[k] : null;
                         point.v = size;
@@ -558,8 +592,8 @@
         var log = (el.dataset.log || "").toLowerCase();
         var logX = log.indexOf("x") >= 0;
         var logY = log.indexOf("y") >= 0 || log === "true" || log === "1";
-        var unit = el.dataset.unit || "";
-        var xUnit = el.dataset.xUnit || "";
+        var unit = plain(el.dataset.unit || "");
+        var xUnit = plain(el.dataset.xUnit || "");
         var fy = function (value) {
             return number.format(value) + unit;
         };
@@ -738,7 +772,7 @@
         var edge = function (value) {
             return value !== 0 && Math.abs(value) < 1 ? small.format(value) : number.format(value);
         };
-        var xUnit = el.dataset.xUnit || "";
+        var xUnit = plain(el.dataset.xUnit || "");
         var labels = [];
         for (var i = 0; i < bins; i++) {
             labels.push(edge(edges[i]) + "\u2013" + edge(edges[i + 1]) + xUnit);
@@ -777,8 +811,8 @@
         var type = TYPES[kind] || kind;
         var circular = type === "pie" || type === "doughnut" || type === "polarArea";
         var radial = type === "polarArea" || type === "radar";
-        var unit = el.dataset.unit || "";
-        var unit2 = kind === "combo" ? el.dataset.unit2 || "" : "";
+        var unit = plain(el.dataset.unit || "");
+        var unit2 = kind === "combo" ? plain(el.dataset.unit2 || "") : "";
         var stacked = flag(el, "stacked");
         var horizontal = kind === "hbar";
         var log = !!el.dataset.log && el.dataset.log !== "false";
@@ -919,7 +953,7 @@
         if (chart) chart.destroy();
         charts.set(el, new Chart(el, cfg));
         el.setAttribute("role", "img");
-        if (el.dataset.title && !el.hasAttribute("aria-label")) el.setAttribute("aria-label", el.dataset.title);
+        if (el.dataset.title && !el.hasAttribute("aria-label")) el.setAttribute("aria-label", plain(el.dataset.title));
     }
 
     function pending(el) {
