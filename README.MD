@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.6.0
+-   **Version:** 1.7.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -79,6 +79,18 @@ then attaches itself there). Commands: `rect`, `line`, `poly`, `circle`, `arc`, 
 `error`, `ink`, `muted`, `surface`), `level` 1-4 for the opacity of a fill, text sizes `s`, `m`,
 `l`. A command with a value that is not finite is skipped, after 2,000 commands further ones
 are skipped (`d.full`), and an error inside the area never stops the calculator.
+
+Circuit diagrams are not true to scale but drawn on a grid: with `unit` one unit is a fixed
+number of pixels (less only if there is too little room) and the symbols keep their size.
+
+    var d = djsDraw.create("weiche", { width: 8, height: 5, unit: 46 });
+    d.terminal(0, 0, { name: "+" });
+    d.part("capacitor", 1, 0, 4, 0, { name: "C1", value: "4,7 µF" });
+    d.part("coil", 4, 0, 4, 2, { name: "L1", value: "0,33 mH", side: "left" });
+    d.wire([[4, 0], [6.5, 0]]).node(4, 0).ground(4, 2);
+
+Parts: `resistor`, `coil`, `capacitor`, `speaker`, `source`, `battery`, `diode`, `switch`,
+`lamp` - each between two points, in any direction, with `name` and `value` next to it.
 
 Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
 6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute

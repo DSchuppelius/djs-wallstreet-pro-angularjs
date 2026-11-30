@@ -1,5 +1,15 @@
 ### Versionhistory
 
+#### Version 1.7.0:
+    1. Drawing area: circuit diagrams
+       1. d.part(type, x1, y1, x2, y2, { name, value }) draws a symbol between two points, in
+          any direction, with its leads and its label: resistor, coil, capacitor, speaker,
+          source, battery, diode, switch, lamp. side places the label, flip mirrors the symbol
+       2. d.wire(points), d.node(x, y), d.terminal(x, y, { name }), d.ground(x, y)
+       3. Option unit for create: a fixed grid (pixels per unit) that only shrinks when there
+          is too little room - the symbols keep their size
+       4. All of it also works from data-djs-draw
+
 #### Version 1.6.0:
     1. Central drawing area djsDraw for sketches true to scale, loaded only on pages that use it
        1. The calculator states measures in real units, the area works out the scale and draws

@@ -29,7 +29,8 @@
  * die Flaeche haengt sich dann dort an).
  *
  * Optionen von create: width, height (Ausdehnung des Motivs, Pflicht), x, y (Ursprung, sonst 0),
- * maxWidth, maxHeight (Obergrenzen der Zeichnung in px), yUp (y waechst nach oben), title
+ * maxWidth, maxHeight (Obergrenzen der Zeichnung in px), unit (hoechstens so viele px je
+ * Einheit - fuer Schaltbilder), yUp (y waechst nach oben), title
  * (aria-label), save: false (ohne "Als Bild speichern").
  *
  * Farben nur als Namen: primary, secondary, success, warning, error, ink (Textfarbe), muted,
@@ -39,6 +40,18 @@
  * Schutz: Ein Befehl mit einem nicht endlichen Wert wird ausgelassen. Ohne gueltige Ausdehnung
  * bleibt die Flaeche leer und versteckt. Nach 2.000 Befehlen werden weitere ausgelassen, dann
  * ist d.full === true. Fehler der Zeichenflaeche halten den Rechner nie an.
+ *
+ * Schaltbilder: nicht massstaeblich, sondern auf einem Raster. create(ziel, { width: 8, height: 4,
+ * unit: 46 }) - eine Rastereinheit ist 46 px (bei wenig Platz weniger), die Symbole behalten ihre
+ * Groesse.
+ *   d.part("resistor", x1, y1, x2, y2, { name: "R1", value: "8,2 Ω" });   // von Punkt zu Punkt
+ *       Arten: resistor, coil, capacitor, speaker, source, battery, diode, switch, lamp
+ *       side: "above" | "below" | "left" | "right" (Lage der Beschriftung), flip: true (Symbol
+ *       auf die andere Seite: Membran des Lautsprechers, Boegen der Spule)
+ *   d.wire([[0, 0], [2, 0], [2, 1]]);          // Leitung
+ *   d.node(2, 0);                              // Verbindungspunkt
+ *   d.terminal(0, 0, { name: "+", side: "left" });   // offener Anschluss
+ *   d.ground(2, 3);                            // Masse
  *
  * Ohne eigenes Skript: <div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,6,2.4,
  * {"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div> - zeichnet bei Aenderung neu.
@@ -66,7 +79,7 @@
         error: "var(--color-error, #ec4647)",
         surface: "var(--color-base-100, Canvas)",
     };
-    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note"];
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground"];
     var german = /^de/i.test(root.lang || "");
     var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
 
@@ -264,6 +277,197 @@
         },
     };
 
+    /* ---- Schaltsymbole ---------------------------------------------------------------
+     * Jedes Symbol liegt zwischen zwei Punkten. Gezeichnet wird in eigenen Koordinaten: a laengs
+     * (Mitte = 0), b quer - b > 0 zeigt bei senkrechten Bauteilen nach rechts, bei waagerechten
+     * nach unten. half: halbe Laenge des Symbols, neg/pos: Ausdehnung quer. */
+    var PARTS = {
+        resistor: {
+            half: 18, neg: 6.5, pos: 6.5,
+            draw: function (t) {
+                t.poly([[-18, -6.5], [18, -6.5], [18, 6.5], [-18, 6.5]], true);
+            },
+        },
+        coil: {
+            half: 20, neg: 6, pos: 6,
+            draw: function (t, horizontal) {
+                // vier Boegen: waagerecht nach oben, senkrecht nach rechts
+                var side = horizontal ? -1 : 1;
+                var points = [];
+                for (var i = 0; i < 4; i++) {
+                    for (var k = 0; k <= 8; k++) {
+                        var angle = Math.PI - (k / 8) * Math.PI;
+                        points.push([-15 + 10 * i + 5 * Math.cos(angle), side * 5 * Math.sin(angle)]);
+                    }
+                }
+                t.poly(points, false);
+            },
+        },
+        capacitor: {
+            half: 3, neg: 11, pos: 11,
+            draw: function (t) {
+                t.line(-3, -11, -3, 11, 2);
+                t.line(3, -11, 3, 11, 2);
+            },
+        },
+        battery: {
+            half: 3, neg: 11, pos: 11,
+            draw: function (t) {
+                t.line(-3, -11, -3, 11, 1.5);
+                t.line(3, -6, 3, 6, 3.5);
+            },
+        },
+        source: {
+            half: 13, neg: 13, pos: 13,
+            draw: function (t) {
+                t.circle(0, 0, 13, false);
+                var wave = [];
+                for (var i = 0; i <= 16; i++) wave.push([-7 + (14 * i) / 16, -4 * Math.sin((i / 16) * 2 * Math.PI)]);
+                t.poly(wave, false, true);
+            },
+        },
+        lamp: {
+            half: 11, neg: 11, pos: 11,
+            draw: function (t) {
+                t.circle(0, 0, 11, false);
+                t.line(-7.8, -7.8, 7.8, 7.8);
+                t.line(-7.8, 7.8, 7.8, -7.8);
+            },
+        },
+        diode: {
+            half: 8, neg: 8, pos: 8,
+            draw: function (t) {
+                t.poly([[-8, -8], [-8, 8], [8, 0]], true);
+                t.line(8, -8, 8, 8);
+            },
+        },
+        switch: {
+            half: 14, neg: 10, pos: 3,
+            draw: function (t) {
+                t.line(-12, 0, 11, -9);
+                t.circle(-14, 0, 2, false);
+                t.circle(14, 0, 2, false);
+            },
+        },
+        speaker: {
+            half: 9, neg: 4, pos: 16,
+            draw: function (t) {
+                t.poly([[-9, -4], [9, -4], [9, 4], [-9, 4]], true);
+                t.poly([[-9, 4], [-18, 16], [18, 16], [9, 4]], false);
+            },
+        },
+    };
+
+    DRAW.part = function (ctx, n, o, type) {
+        var x1 = ctx.X(n[0]), y1 = ctx.Y(n[1]), x2 = ctx.X(n[2]), y2 = ctx.Y(n[3]);
+        var length = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        if (length < 1) return;
+        var spec = PARTS[type] || PARTS.resistor;
+        var ux = (x2 - x1) / length, uy = (y2 - y1) / length;
+        var horizontal = Math.abs(ux) >= Math.abs(uy);
+        var vx = -uy, vy = ux;
+        if (vx < -0.01 || (Math.abs(vx) <= 0.01 && vy < 0)) {
+            vx = -vx;
+            vy = -vy;
+        }
+        var flip = o.flip ? -1 : 1;
+        // zu kurzer Abstand: das Symbol schrumpft, statt ueber die Anschluesse hinauszuragen
+        var k = Math.min(1, length / (2 * spec.half + 6));
+        var cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+        var pen = stroke(ctx, { stroke: o.stroke, width: clamp(o.width, 0.5, 4, 1.5) }, "ink");
+        var at = function (a, b) {
+            return [cx + ux * a * k + vx * b * k * flip, cy + uy * a * k + vy * b * k * flip];
+        };
+        var seen = function (p) {
+            ctx.box(p[0], p[1], p[0], p[1]);
+            return round(p[0]) + "," + round(p[1]);
+        };
+        var tools = {
+            line: function (a1, b1, a2, b2, width) {
+                var p = at(a1, b1), q = at(a2, b2);
+                seen(p);
+                seen(q);
+                ctx.el("line", merge({ x1: round(p[0]), y1: round(p[1]), x2: round(q[0]), y2: round(q[1]) }, pen, width ? { "stroke-width": width, "stroke-linecap": "butt" } : {}));
+            },
+            poly: function (points, closed, thin) {
+                var list = points.map(function (p) {
+                    return seen(at(p[0], p[1]));
+                });
+                ctx.el(closed ? "polygon" : "polyline", merge({ points: list.join(" "), fill: "none" }, pen, thin ? { "stroke-width": 1 } : {}));
+            },
+            circle: function (a, b, r) {
+                var p = at(a, b);
+                ctx.box(p[0] - r * k, p[1] - r * k, p[0] + r * k, p[1] + r * k);
+                ctx.el("circle", merge({ cx: round(p[0]), cy: round(p[1]), r: round(r * k), fill: "none" }, pen));
+            },
+        };
+        // Zuleitungen bis an das Symbol
+        var a = at(-spec.half, 0), b = at(spec.half, 0);
+        ctx.el("line", merge({ x1: round(x1), y1: round(y1), x2: round(a[0]), y2: round(a[1]) }, pen));
+        ctx.el("line", merge({ x1: round(b[0]), y1: round(b[1]), x2: round(x2), y2: round(y2) }, pen));
+        ctx.box(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
+        spec.draw(tools, horizontal);
+
+        // Beschriftung: Name und Wert neben dem Symbol
+        var name = o.name == null ? "" : String(o.name).slice(0, 60);
+        var value = o.value == null ? "" : String(o.value).slice(0, 60);
+        if (!name && !value) return;
+        var size = ctx.size(o.size || "s");
+        var low = (flip > 0 ? spec.neg : spec.pos) * k; // Ausdehnung nach oben bzw. links
+        var high = (flip > 0 ? spec.pos : spec.neg) * k; // nach unten bzw. rechts
+        var side = o.side;
+        var soft = { size: o.size || "s", fill: "muted" };
+        if (side === "left" || side === "right" || (!horizontal && side !== "above" && side !== "below")) {
+            var right = side !== "left";
+            var x = cx + (right ? high + 6 : -low - 6);
+            var both = name && value;
+            if (name) label(ctx, x, cy - (both ? size * 0.62 : 0), name, { size: o.size || "s", anchor: right ? "start" : "end" });
+            if (value) label(ctx, x, cy + (both ? size * 0.62 : 0), value, merge(soft, { anchor: right ? "start" : "end" }));
+        } else if (side === "above") {
+            if (value) label(ctx, cx, cy - low - 4, value, merge(soft, { anchor: "middle", valign: "bottom" }));
+            if (name) label(ctx, cx, cy - low - 4 - (value ? size + 2 : 0), name, { size: o.size || "s", anchor: "middle", valign: "bottom" });
+        } else if (side === "below") {
+            if (name) label(ctx, cx, cy + high + 4, name, { size: o.size || "s", anchor: "middle", valign: "top" });
+            if (value) label(ctx, cx, cy + high + 4 + (name ? size + 2 : 0), value, merge(soft, { anchor: "middle", valign: "top" }));
+        } else {
+            // waagerecht ohne Vorgabe: Name darueber, Wert darunter
+            if (name) label(ctx, cx, cy - low - 4, name, { size: o.size || "s", anchor: "middle", valign: "bottom" });
+            if (value) label(ctx, cx, cy + high + 4, value, merge(soft, { anchor: "middle", valign: "top" }));
+        }
+    };
+
+    DRAW.wire = function (ctx, n, o) {
+        DRAW.poly(ctx, n, { stroke: o.stroke, width: clamp(o.width, 0.5, 4, 1.5), dash: o.dash });
+    };
+
+    DRAW.node = function (ctx, n, o) {
+        var x = ctx.X(n[0]), y = ctx.Y(n[1]);
+        var c = ctx.color(o.stroke === undefined ? "ink" : o.stroke);
+        ctx.el("circle", { cx: round(x), cy: round(y), r: 3, fill: c.c });
+        ctx.box(x - 3, y - 3, x + 3, y + 3);
+    };
+
+    DRAW.terminal = function (ctx, n, o) {
+        var x = ctx.X(n[0]), y = ctx.Y(n[1]);
+        ctx.el("circle", merge({ cx: round(x), cy: round(y), r: 3.5, fill: ctx.color("surface").c }, stroke(ctx, { stroke: o.stroke, width: 1.5 }, "ink")));
+        ctx.box(x - 4.5, y - 4.5, x + 4.5, y + 4.5);
+        if (o.name == null || o.name === "") return;
+        var text = String(o.name).slice(0, 60);
+        var side = o.side || "left";
+        if (side === "above" || side === "below") label(ctx, x, y + (side === "above" ? -8 : 8), text, { size: o.size || "s", anchor: "middle", valign: side === "above" ? "bottom" : "top" });
+        else label(ctx, x + (side === "right" ? 9 : -9), y, text, { size: o.size || "s", anchor: side === "right" ? "start" : "end" });
+    };
+
+    DRAW.ground = function (ctx, n, o) {
+        var x = ctx.X(n[0]), y = ctx.Y(n[1]);
+        var pen = stroke(ctx, { stroke: o.stroke, width: 1.5 }, "ink");
+        ctx.el("line", merge({ x1: round(x), y1: round(y), x2: round(x), y2: round(y + 8) }, pen));
+        [[8, 8], [5, 12], [2, 16]].forEach(function (bar) {
+            ctx.el("line", merge({ x1: round(x - bar[0]), y1: round(y + bar[1]), x2: round(x + bar[0]), y2: round(y + bar[1]) }, pen));
+        });
+        ctx.box(x - 8, y, x + 8, y + 17);
+    };
+
     /* ---- Zeichnen ---------------------------------------------------------------- */
     function context(st, scale, ink, emit, bounds) {
         var o = st.opts;
@@ -335,14 +539,15 @@
         // Massstab: Motiv plus die Raender, die Masse und Texte in Pixeln brauchen. Die Raender
         // haengen (ueber die Lage der Texte) leicht vom Massstab ab - ein paar Durchgaenge genuegen.
         var least = 8 / Math.max(o.width, o.height);
-        var scale = Math.max(least, Math.min(maxW / o.width, maxH / o.height));
+        var most = o.unit || Infinity; // Schaltbilder: festes Raster, nur bei Platzmangel kleiner
+        var scale = Math.max(least, Math.min(most, maxW / o.width, maxH / o.height));
         var bounds;
         for (var pass = 0; pass < 5; pass++) {
             bounds = [0, 0, o.width * scale, o.height * scale];
             run(st, context(st, scale, ink, nothing, bounds));
             var needW = bounds[2] - bounds[0] - o.width * scale + 2 * PAD;
             var needH = bounds[3] - bounds[1] - o.height * scale + 2 * PAD;
-            var next = Math.max(least, Math.min((maxW - needW) / o.width, (maxH - needH) / o.height));
+            var next = Math.max(least, Math.min(most, (maxW - needW) / o.width, (maxH - needH) / o.height));
             if (Math.abs(next - scale) <= scale * 0.002) break;
             scale = next;
         }
@@ -523,6 +728,7 @@
             y: finite(input.y) || 0,
             maxWidth: clamp(input.maxWidth, 80, 2400, 640),
             maxHeight: clamp(input.maxHeight, 40, 2400, 420),
+            unit: clamp(input.unit, 4, 400, 0),
             yUp: !!input.yUp,
             title: String(input.title || (caption ? caption.textContent : "") || "").slice(0, 200),
             save: input.save !== false && holder.getAttribute("data-save") !== "false",
@@ -616,7 +822,27 @@
         command("text", 2, true);
         command("dimH", 3, true);
         command("dimV", 3, true);
+        command("node", 2);
+        command("terminal", 2);
+        command("ground", 2);
+        d.part = function (type, x1, y1, x2, y2, opts) {
+            try {
+                if (!st.ok) return d;
+                var nums = [finite(x1), finite(y1), finite(x2), finite(y2)];
+                if (nums.indexOf(null) >= 0) return d;
+                push("part", nums, opts, String(type));
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
+        d.wire = function (points, opts) {
+            return points_(points, opts, "wire");
+        };
         d.poly = function (points, opts) {
+            return points_(points, opts, "poly");
+        };
+        function points_(points, opts, name) {
             try {
                 if (!st.ok || !Array.isArray(points) || points.length < 2 || points.length > 5000) return d;
                 var nums = [];
@@ -626,12 +852,12 @@
                     if (x === null || y === null) return d;
                     nums.push(x, y);
                 }
-                push("poly", nums, opts);
+                push(name, nums, opts);
             } catch (e) {
                 /* s. o. */
             }
             return d;
-        };
+        }
         d.note = function (text) {
             try {
                 if (st.notes.length < 5 && text != null && text !== "") {
