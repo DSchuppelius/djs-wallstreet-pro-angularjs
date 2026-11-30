@@ -1,5 +1,21 @@
 ### Versionhistory
 
+#### Version 1.5.0:
+    1. New chart type histogram: single values are counted in classes
+       1. bins: wanted number of classes (roughly - the limits stay round) or fixed limits;
+          bin-width: fixed width; without both the number follows the amount of values
+       2. log="x": logarithmic classes - each one wider by the same factor (limits at 1, 3 or
+          1, 2, 5 per power of ten); log="y": counts on a logarithmic axis
+       3. Values from attributes, JSON or a table (one column, or one column per series); the
+          tooltip shows count and share
+    2. scatter: connect="1" joins the points to a curve and hides them - a line over an axis of
+       numbers, e.g. a frequency response with log="x". The tooltip shows all curves at the
+       position of the pointer
+    3. Logarithmic axes label as many powers of ten as there is room for (every second, third
+       ... on narrow screens) instead of letting the labels run into each other; all grid
+       lines stay
+    4. Fix: values just below zero were shown as "-0"
+
 #### Version 1.4.0:
     1. More chart types for [djs-chart] / <canvas data-djs-chart>
        1. scatter (point cloud) and bubble: every point has x and y, bubbles a size as well.

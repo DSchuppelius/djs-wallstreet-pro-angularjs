@@ -93,11 +93,15 @@ add_filter("widget_block_content", "djs_charts_strip_cdn", 1);
  * [djs-chart type="scatter" x="1;2;3" values="2,1;3,9;6,2" x-title="Alter" y-title="Wert" trend="1"]
  * [djs-chart type="bubble" table="next"]  (Spalten: Name | x | y | Groesse)
  * [djs-chart type="combo" table="next" unit=" EUR" unit2=" %"]  (Balken, letzte Reihe als Linie)
+ * [djs-chart type="histogram" values="12;48;150;..." log="x" x-unit=" ms"]  (logarithmische Klassen)
  *
- * type: bar, hbar, line, area, combo, pie, doughnut, polar, radar, scatter, bubble.
+ * type: bar, hbar, line, area, combo, pie, doughnut, polar, radar, scatter, bubble, histogram.
  * Weitere Attribute: series, unit, stacked, x-title, y-title, log (y, x, xy), min, max, height
  * (z. B. "24rem"), class, id. Punktwolke/Blasen: x, sizes, x-key, size-key, x-unit, x-min, x-max,
- * trend. Kombi: lines (Nummern oder Namen der Linien-Reihen), unit2 (eigene Achse rechts).
+ * trend, connect (Punkte zu einer Kurve verbinden). Kombi: lines (Nummern oder Namen der
+ * Linien-Reihen), unit2 (eigene Achse rechts).
+ * Histogramm: bins (Anzahl der Klassen oder feste Grenzen "0;10;100"), bin-width, log="x"
+ * (logarithmische Klassen), x-unit.
  * Werte mit Komma als Dezimalzeichen mit ";" trennen.
  */
 function djs_chart_shortcode($atts): string {
@@ -128,14 +132,17 @@ function djs_chart_shortcode($atts): string {
         "x-min"      => "",
         "x-max"      => "",
         "trend"      => "",
+        "connect"    => "",
+        "bins"       => "",
+        "bin-width"  => "",
         "height"     => "",
         "class"      => "",
         "id"         => "",
     ], $atts, "djs-chart");
 
-    $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "combo", "pie", "doughnut", "polar", "radar", "scatter", "bubble"], true) ? strtolower($a["type"]) : "bar";
+    $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "combo", "pie", "doughnut", "polar", "radar", "scatter", "bubble", "histogram"], true) ? strtolower($a["type"]) : "bar";
     $data = ["djs-chart" => $type];
-    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit", "x", "sizes", "x-key", "size-key", "x-title", "y-title", "x-unit", "unit2", "lines", "min", "max", "x-min", "x-max"] as $key) {
+    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit", "x", "sizes", "x-key", "size-key", "x-title", "y-title", "x-unit", "unit2", "lines", "min", "max", "x-min", "x-max", "bins", "bin-width"] as $key) {
         if ($a[$key] !== "") {
             // Der Editor macht aus Anfuehrungszeichen in Attributen typografische - fuer JSON zurueck
             $data[$key] = str_replace(["&#8220;", "&#8221;", "&#8243;", "“", "”", "″"], '"', $a[$key]);
@@ -144,7 +151,7 @@ function djs_chart_shortcode($atts): string {
     if ($a["src"] !== "") {
         $data["src"] = esc_url_raw($a["src"], ["http", "https"]);
     }
-    foreach (["stacked", "trend"] as $key) {
+    foreach (["stacked", "trend", "connect"] as $key) {
         if ($a[$key] !== "" && !in_array(strtolower($a[$key]), ["0", "false", "no"], true)) {
             $data[$key] = "true";
         }

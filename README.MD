@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.4.0
+-   **Version:** 1.5.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -32,6 +32,7 @@ The shortcode `[djs-chart]` draws a chart with Chart.js (served locally, in the 
 | `pie`, `doughnut`         | shares of a whole                                       |
 | `polar`, `radar`          | polar area, radar (net)                                 |
 | `scatter`, `bubble`       | point cloud (x/y), bubbles (x/y and a size)             |
+| `histogram`               | counts single values in classes                         |
 
 Data comes from attributes, from an address that returns JSON (`src`) or from a table in the
 post (`table="next"`).
@@ -41,8 +42,19 @@ post (`table="next"`).
     [djs-chart type="combo" table="next" unit=" EUR" unit2=" %"]
     [djs-chart type="scatter" x="1;2;3;4" values="2,1;3,9;4,2;6,8" x-title="Age" y-title="Price" trend="1"]
     [djs-chart type="bubble" table="next"]
+    [djs-chart type="scatter" table="next" log="x" connect="1" x-unit=" Hz" unit=" dB"]
+    [djs-chart type="histogram" table="next" log="x" x-unit=" ms"]
 
 Tables for `scatter`: `x | y1 | y2 ...` or `name | x | y`; for `bubble` the last column is the
 size (`name | x | y | size`). Further attributes: `series`, `stacked`, `log` (`y`, `x`, `xy`),
 `min`, `max`, `x-min`, `x-max`, `x-unit`, `sizes`, `x-key`, `size-key`, `lines`, `height`,
 `class`, `id`.
+
+`connect="1"` joins the points of a `scatter` to a curve and hides them - a line over an axis of
+numbers, with `log="x"` for example a frequency response.
+
+`histogram` takes single values (`values`, a table with one column or one column per series)
+and draws how many fall into each class. `bins` is the wanted number of classes (roughly - the
+limits stay round) or a list of fixed limits (`bins="0;10;100;1000"`), `bin-width` a fixed
+width. `log="x"` makes the classes logarithmic (each one wider by the same factor, values above
+0 only), `log="y"` the counts.
