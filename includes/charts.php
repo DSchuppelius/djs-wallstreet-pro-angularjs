@@ -90,9 +90,15 @@ add_filter("widget_block_content", "djs_charts_strip_cdn", 1);
  * [djs-chart type="bar" labels="A,B,C" values="1;2;3" title="..."]
  * [djs-chart type="bar" src="https://.../daten.php" label-key="country" value-keys="count:Angriffe"]
  * [djs-chart type="line" table="next"]   (zeichnet die folgende Tabelle)
+ * [djs-chart type="scatter" x="1;2;3" values="2,1;3,9;6,2" x-title="Alter" y-title="Wert" trend="1"]
+ * [djs-chart type="bubble" table="next"]  (Spalten: Name | x | y | Groesse)
+ * [djs-chart type="combo" table="next" unit=" EUR" unit2=" %"]  (Balken, letzte Reihe als Linie)
  *
- * type: bar, hbar, line, area, pie, doughnut. Weitere Attribute: series, unit, stacked, height
- * (z. B. "24rem"), class, id. Werte mit Komma als Dezimalzeichen mit ";" trennen.
+ * type: bar, hbar, line, area, combo, pie, doughnut, polar, radar, scatter, bubble.
+ * Weitere Attribute: series, unit, stacked, x-title, y-title, log (y, x, xy), min, max, height
+ * (z. B. "24rem"), class, id. Punktwolke/Blasen: x, sizes, x-key, size-key, x-unit, x-min, x-max,
+ * trend. Kombi: lines (Nummern oder Namen der Linien-Reihen), unit2 (eigene Achse rechts).
+ * Werte mit Komma als Dezimalzeichen mit ";" trennen.
  */
 function djs_chart_shortcode($atts): string {
     $a = shortcode_atts([
@@ -107,14 +113,29 @@ function djs_chart_shortcode($atts): string {
         "title"      => "",
         "unit"       => "",
         "stacked"    => "",
+        "x"          => "",
+        "sizes"      => "",
+        "x-key"      => "",
+        "size-key"   => "",
+        "x-title"    => "",
+        "y-title"    => "",
+        "x-unit"     => "",
+        "unit2"      => "",
+        "lines"      => "",
+        "log"        => "",
+        "min"        => "",
+        "max"        => "",
+        "x-min"      => "",
+        "x-max"      => "",
+        "trend"      => "",
         "height"     => "",
         "class"      => "",
         "id"         => "",
     ], $atts, "djs-chart");
 
-    $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "pie", "doughnut"], true) ? strtolower($a["type"]) : "bar";
+    $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "combo", "pie", "doughnut", "polar", "radar", "scatter", "bubble"], true) ? strtolower($a["type"]) : "bar";
     $data = ["djs-chart" => $type];
-    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit"] as $key) {
+    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit", "x", "sizes", "x-key", "size-key", "x-title", "y-title", "x-unit", "unit2", "lines", "min", "max", "x-min", "x-max"] as $key) {
         if ($a[$key] !== "") {
             // Der Editor macht aus Anfuehrungszeichen in Attributen typografische - fuer JSON zurueck
             $data[$key] = str_replace(["&#8220;", "&#8221;", "&#8243;", "“", "”", "″"], '"', $a[$key]);
@@ -123,8 +144,16 @@ function djs_chart_shortcode($atts): string {
     if ($a["src"] !== "") {
         $data["src"] = esc_url_raw($a["src"], ["http", "https"]);
     }
-    if ($a["stacked"] !== "" && !in_array(strtolower($a["stacked"]), ["0", "false", "no"], true)) {
-        $data["stacked"] = "true";
+    foreach (["stacked", "trend"] as $key) {
+        if ($a[$key] !== "" && !in_array(strtolower($a[$key]), ["0", "false", "no"], true)) {
+            $data[$key] = "true";
+        }
+    }
+    $log = strtolower($a["log"]);
+    if (in_array($log, ["x", "y", "xy", "yx"], true)) {
+        $data["log"] = $log;
+    } elseif ($log !== "" && !in_array($log, ["0", "false", "no"], true)) {
+        $data["log"] = "y";
     }
 
     $attributes = "";

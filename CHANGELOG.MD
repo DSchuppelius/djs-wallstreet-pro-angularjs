@@ -1,5 +1,18 @@
 ### Versionhistory
 
+#### Version 1.4.0:
+    1. More chart types for [djs-chart] / <canvas data-djs-chart>
+       1. scatter (point cloud) and bubble: every point has x and y, bubbles a size as well.
+          Data from attributes (x, values, sizes), from JSON (x-key, size-key) or from a table
+          ("x | y1 | y2", "name | x | y", "name | x | y | size"); named points show their name
+          in the tooltip. trend="1" adds a trend line per series (least squares)
+       2. combo: bars with one or more series as a line on top (lines); with unit2 the lines
+          get an axis of their own on the right
+       3. radar and polar
+    2. Axis titles (x-title, y-title), logarithmic axes (log="y", "x", "xy") and limits of the
+       axes (min, max, x-min, x-max)
+    3. A chart without usable data shows the note for that instead of an empty box
+
 #### Version 1.3.1:
     1. Stylesheets of the plugin carry the date of their last change as version. Without it a
        changed file stayed in the browser cache of visitors for up to four weeks - the fixed

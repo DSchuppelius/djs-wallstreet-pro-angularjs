@@ -26,7 +26,9 @@
 }
 
 .djs-chart--pie .djs-chart__plot,
-.djs-chart--doughnut .djs-chart__plot {
+.djs-chart--doughnut .djs-chart__plot,
+.djs-chart--polar .djs-chart__plot,
+.djs-chart--radar .djs-chart__plot {
     max-width: 30rem;
     margin-inline: auto;
 }
