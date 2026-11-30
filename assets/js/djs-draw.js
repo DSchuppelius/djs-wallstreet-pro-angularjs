@@ -31,7 +31,9 @@
  * Optionen von create: width, height (Ausdehnung des Motivs, Pflicht), x, y (Ursprung, sonst 0),
  * maxWidth, maxHeight (Obergrenzen der Zeichnung in px), unit (hoechstens so viele px je
  * Einheit - fuer Schaltbilder), yUp (y waechst nach oben), title
- * (aria-label), save: false (ohne "Als Bild speichern").
+ * (aria-label), save: false (ohne "Als Bild speichern"), shrinkText: true (die Schrift schrumpft
+ * mit, sobald die Zeichnung schmaler ist als in voller Groesse - nie unter 9 px; fuer
+ * Zeichnungen, deren Beschriftung auf eine feste Bildgroesse ausgelegt ist).
  *
  * Farben nur als Namen: primary, secondary, success, warning, error, ink (Textfarbe), muted,
  * surface. level 1-4 = Deckkraft einer Flaeche (4 = deckend). Schrift: size "s", "m", "l".
@@ -92,6 +94,8 @@
 
     var LIMIT = 2000; // Befehle je Zeichnung
     var PAD = 6; // freier Rand um die Zeichnung (px)
+    var MIN_TEXT = 9; // kleinste Schrift bei shrinkText (px) ...
+    var LEAST_TEXT = 7; // ... und wie weit sie sinken darf, solange sich Texte noch ueberdecken
     var DIM_GAP = 14; // Abstand der ersten Masslinie vom gemessenen Punkt (px)
     var SIZES = { s: [11, 10], m: [13, 11], l: [15, 13] }; // [normal, schmaler Bildschirm]
     var LEVELS = { 1: 0.12, 2: 0.25, 3: 0.45, 4: 1 };
@@ -226,16 +230,33 @@
         var rad = (-turn * Math.PI) / 180;
         var cos = Math.cos(rad);
         var sin = Math.sin(rad);
-        [
+        var corners = [
             [left, base - size * 0.8],
             [left + width, base - size * 0.8],
             [left, base + size * 0.25],
             [left + width, base + size * 0.25],
-        ].forEach(function (corner) {
+        ];
+        var frame = [Infinity, Infinity, -Infinity, -Infinity];
+        corners.forEach(function (corner) {
             var px = x + corner[0] * cos - corner[1] * sin;
             var py = y + corner[0] * sin + corner[1] * cos;
             ctx.box(px, py, px, py);
+            frame = [Math.min(frame[0], px), Math.min(frame[1], py), Math.max(frame[2], px), Math.max(frame[3], py)];
         });
+        if (ctx.labels) ctx.labels.push(frame);
+    }
+
+    /** Zahl der Textpaare, die sich in beiden Richtungen um mehr als 3 px ueberdecken */
+    function collisions(frames) {
+        var count = 0;
+        for (var a = 0; a < frames.length; a++) {
+            for (var b = a + 1; b < frames.length; b++) {
+                var x = Math.min(frames[a][2], frames[b][2]) - Math.max(frames[a][0], frames[b][0]);
+                var y = Math.min(frames[a][3], frames[b][3]) - Math.max(frames[a][1], frames[b][1]);
+                if (x > 3 && y > 3) count++;
+            }
+        }
+        return count;
     }
 
     var DRAW = {
@@ -1156,7 +1177,12 @@
                 return (o.yUp ? o.y + o.height - y : y - o.y) * scale;
             },
             size: function (name) {
-                return (SIZES[name] || SIZES.m)[narrow ? 1 : 0];
+                var sizes = SIZES[name] || SIZES.m;
+                if (!o.shrinkText) return sizes[narrow ? 1 : 0];
+                if (!st.shrink) return sizes[0]; // volle Groesse: feste Schrift
+                // Schrift schrumpft mit der Zeichnung, sobald diese kleiner ist als in ihrer vollen
+                // Groesse - nie unter MIN_TEXT und nie groesser als die feste Groesse
+                return Math.round(Math.max(Math.min(st.minText || MIN_TEXT, sizes[0]), Math.min(1, scale / o.fullScale) * sizes[0]) * 10) / 10;
             },
             color: function (name) {
                 if (name === "muted") return { c: ink, o: 0.55 };
@@ -1213,19 +1239,44 @@
         // haengen (ueber die Lage der Texte) leicht vom Massstab ab - ein paar Durchgaenge genuegen.
         var least = 8 / Math.max(o.width, o.height);
         var most = o.unit || Infinity; // Schaltbilder: festes Raster, nur bei Platzmangel kleiner
-        var scale = Math.max(least, Math.min(most, maxW / o.width, maxH / o.height));
-        var bounds;
-        for (var pass = 0; pass < 5; pass++) {
+        var scale, bounds;
+        var fit = function () {
+            scale = Math.max(least, Math.min(most, maxW / o.width, maxH / o.height));
+            for (var pass = 0; pass < 5; pass++) {
+                bounds = [0, 0, o.width * scale, o.height * scale];
+                run(st, context(st, scale, ink, nothing, bounds));
+                var needW = bounds[2] - bounds[0] - o.width * scale + 2 * PAD;
+                var needH = bounds[3] - bounds[1] - o.height * scale + 2 * PAD;
+                var next = Math.max(least, Math.min(most, (maxW - needW) / o.width, (maxH - needH) / o.height));
+                if (Math.abs(next - scale) <= scale * 0.002) break;
+                scale = next;
+            }
             bounds = [0, 0, o.width * scale, o.height * scale];
-            run(st, context(st, scale, ink, nothing, bounds));
-            var needW = bounds[2] - bounds[0] - o.width * scale + 2 * PAD;
-            var needH = bounds[3] - bounds[1] - o.height * scale + 2 * PAD;
-            var next = Math.max(least, Math.min(most, (maxW - needW) / o.width, (maxH - needH) / o.height));
-            if (Math.abs(next - scale) <= scale * 0.002) break;
-            scale = next;
+            var measured = context(st, scale, ink, nothing, bounds);
+            measured.labels = [];
+            run(st, measured);
+            return measured.labels;
+        };
+        st.minText = MIN_TEXT;
+        st.shrink = false;
+        o.fullScale = 0;
+        if (o.shrinkText && avail < o.maxWidth) {
+            // Bezugsgroesse: der Massstab, den die Zeichnung bei voller Breite bekaeme (mit Raendern
+            // und fester Schrift); erst darunter schrumpft die Schrift mit
+            var room = maxW;
+            maxW = o.maxWidth;
+            fit();
+            o.fullScale = scale;
+            maxW = room;
+            st.shrink = true;
         }
-        bounds = [0, 0, o.width * scale, o.height * scale];
-        run(st, context(st, scale, ink, nothing, bounds));
+        var frames = fit();
+        // shrinkText: ueberdecken sich Texte noch, darf die Schrift weiter sinken - aber nur,
+        // solange das etwas aendert (die Schrift also an der Untergrenze haengt)
+        while (st.shrink && st.minText > LEAST_TEXT && scale < o.fullScale && collisions(frames) > 0) {
+            st.minText -= 1;
+            frames = fit();
+        }
         var width = Math.ceil(bounds[2] - bounds[0] + 2 * PAD);
         var height = Math.ceil(bounds[3] - bounds[1] + 2 * PAD);
 
@@ -1281,15 +1332,24 @@
         });
     }
 
+    /* Im nicht sichtbaren Tab ruht requestAnimationFrame - dort zeichnet ein Zeitgeber. st.raf
+       haelt die Kennung: positiv = Bild, negativ = Zeitgeber. */
     function schedule(st) {
         if (st.raf) return;
-        st.raf = window.requestAnimationFrame(function () {
+        var run = function () {
             try {
                 render(st);
             } catch (e) {
                 st.raf = 0;
             }
-        });
+        };
+        st.raf = doc.hidden ? -window.setTimeout(run, 30) : window.requestAnimationFrame(run);
+    }
+
+    function unschedule(st) {
+        if (st.raf > 0) window.cancelAnimationFrame(st.raf);
+        else if (st.raf < 0) window.clearTimeout(-st.raf);
+        st.raf = 0;
     }
 
     function redrawAll(now) {
@@ -1299,7 +1359,7 @@
         states.forEach(function (st) {
             if (now) {
                 try {
-                    if (st.raf) window.cancelAnimationFrame(st.raf);
+                    unschedule(st);
                     render(st);
                 } catch (e) {
                     st.raf = 0;
@@ -1402,6 +1462,7 @@
             maxWidth: clamp(input.maxWidth, 80, 2400, 640),
             maxHeight: clamp(input.maxHeight, 40, 2400, 420),
             unit: clamp(input.unit, 4, 400, 0),
+            shrinkText: !!input.shrinkText,
             yUp: !!input.yUp,
             title: plain(String(input.title || (caption ? caption.textContent : "") || "")).slice(0, 200),
             save: input.save !== false && holder.getAttribute("data-save") !== "false",
@@ -1586,7 +1647,7 @@
         /** sofort zeichnen (sonst im naechsten Bild) */
         d.render = function () {
             try {
-                if (st.raf) window.cancelAnimationFrame(st.raf);
+                unschedule(st);
                 render(st);
             } catch (e) {
                 st.raf = 0;
@@ -1861,6 +1922,9 @@
         var d = window.djsDraw.create(wrap, {
             x: vb[0], y: vb[1], width: vb[2], height: vb[3],
             maxWidth: maxW, maxHeight: maxH,
+            // alte Zeichnungen sind fuer mitschrumpfende Schrift angelegt: auf schmalen Flaechen
+            // stiessen die Beschriftungen sonst aneinander
+            shrinkText: opts.shrinkText !== false,
             title: svg.getAttribute("aria-label") || opts.title || ""
         });
         cmds.forEach(function (c) {

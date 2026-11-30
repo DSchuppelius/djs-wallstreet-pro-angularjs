@@ -1,5 +1,14 @@
 ### Versionhistory
 
+#### Version 1.9.1:
+    1. Sketches that were taken over (djsDraw.adopt): on a narrow area their labels ran into
+       each other, because these drawings were laid out for text that shrinks with the image.
+       Their text now shrinks with the drawing as soon as it is narrower than at full size -
+       down to 9 px, and step by step to 7 px while labels still overlap. At full size the text
+       keeps its fixed size. Available for every drawing as option shrinkText
+    2. The drawing area also redraws in a tab that is not visible (after a change of width
+       nothing was drawn there until the tab was shown)
+
 #### Version 1.9.0:
     1. Drawing area: more components for circuit diagrams
        1. d.thyristor and d.triac (with gate connection), d.relay (coil with normally open,
