@@ -13,7 +13,7 @@
  *    Raster, Farben fuer Datenreihen ohne eigene Farbe, helles/dunkles Schema.
  * 2. Diagramme ohne eigenes Skript: <canvas data-djs-chart="bar" ...> bzw. Shortcode [djs-chart].
  *      data-djs-chart   bar | hbar | line | area | combo | pie | doughnut | polar | radar |
- *                       scatter | bubble
+ *                       scatter | bubble | histogram
  *      data-labels      Beschriftungen: "A,B,C" oder JSON
  *      data-values      Werte: JSON ([1,2,3] oder [[1,2],[3,4]] fuer mehrere Reihen) oder "1;2;3"
  *      data-series      Namen der Reihen: "2024,2025" oder JSON
@@ -35,10 +35,20 @@
  *      data-x-key, data-size-key    Felder bei data-src
  *      data-x-unit      Einheit der x-Werte
  *      data-trend       Trendgerade je Reihe (kleinste Quadrate)
+ *      data-connect     Punkte in ihrer Reihenfolge verbinden und ausblenden: eine Kurve ueber
+ *                       einer Zahlenachse (mit data-log="x" z. B. ein Frequenzgang)
  *      Ohne data-x: sind die Beschriftungen Zahlen, sind sie die x-Werte; sonst benennen sie die
  *      Punkte und die erste Reihe liefert x. Bei Blasen ist die letzte Reihe die Groesse.
  *      Tabelle also: "x | y1 | y2" oder "Name | x | y" bzw. "Name | x | y | Groesse".
  *      data-title       Titel (aria-label; die sichtbare Ueberschrift setzt der Shortcode)
+ *    Histogramm (histogram) - data-values sind einzelne Messwerte, gezeichnet wird die Anzahl
+ *    je Klasse (mehrere Reihen teilen sich die Klassen):
+ *      data-bins        gewuenschte Anzahl der Klassen (ungefaehr - die Grenzen bleiben glatt)
+ *                       oder feste Klassengrenzen ("0;10;100;1000")
+ *      data-bin-width   feste Breite der Klassen
+ *      data-log         "x": logarithmische Klassen (jede um denselben Faktor breiter; nur Werte
+ *                       ueber 0), "y": Anzahl logarithmisch, "xy": beides
+ *      data-x-unit      Einheit der Messwerte
  *    Aendern sich data-values / data-labels (z. B. durch AngularJS: data-values="{{werte | json}}"),
  *    zeichnet das Diagramm neu.
  * 3. window.djsCharts: { palette(), theme(), refresh(canvas) } fuer eigene Skripte.
@@ -248,7 +258,15 @@
 
     /* ---- Diagramme aus Attributen ---------------------------------------------- */
     var locale = root.lang || undefined;
-    var number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    var plain = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    var number = {
+        format: function (value) {
+            var text = plain.format(value);
+            // -0,001 rundet auf "-0"
+            return text === "-0" ? "0" : text;
+        },
+    };
+    var small = new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 });
 
     function list(value) {
         value = (value || "").trim();
@@ -328,7 +346,8 @@
         }
         var labels = [];
         body.forEach(function (row) {
-            if (row.cells.length < 2) return;
+            // Tabelle mit einer einzigen Spalte (Messwerte fuer ein Histogramm): jede Zeile zaehlt
+            if (row.cells.length < Math.min(2, head.length)) return;
             labels.push(row.cells[0].textContent.trim());
             series.forEach(function (s, i) {
                 s.data.push(row.cells[i + 1] ? num(row.cells[i + 1].textContent, true) : null);
@@ -368,7 +387,7 @@
         };
     }
 
-    var TYPES = { hbar: "bar", area: "line", combo: "bar", polar: "polarArea" };
+    var TYPES = { hbar: "bar", area: "line", combo: "bar", polar: "polarArea", histogram: "bar" };
 
     function flag(el, name) {
         var value = el.getAttribute("data-" + name);
@@ -384,22 +403,50 @@
         return { display: !!text, text: text || "" };
     }
 
-    /** Achse mit Zahlen. Logarithmisch: je Zehnerstufe nur 1, 2 und 5 beschriften - ueber mehr
-     *  als zwei Zehnerstufen hinweg nur die Zehnerpotenzen. */
-    function numberAxis(format, log, extra) {
+    /** Achse mit Zahlen. Logarithmisch: beschriftet werden die Zehnerpotenzen und, wo der Platz
+     *  reicht, 2 und 5 dazwischen. Reicht er nicht einmal fuer jede Zehnerpotenz (schmale
+     *  Bildschirme, lange Einheiten), nur jede zweite, dritte ... */
+    function numberAxis(format, log, extra, slack) {
         var axis = {
             type: log ? "logarithmic" : "linear",
             border: { display: false },
             ticks: {
                 maxRotation: 0,
+                // logarithmisch duennt die Beschriftung sich selbst aus - alle Rasterlinien bleiben
+                autoSkip: !log,
                 callback: function (value) {
                     if (!log) return format(value);
-                    var lead = Math.round((value / Math.pow(10, Math.floor(Math.log10(value)))) * 1e6) / 1e6;
-                    var wide = this.min > 0 && this.max / this.min > 100;
-                    return lead === 1 || (!wide && (lead === 2 || lead === 5)) ? format(value) : "";
+                    var power = Math.floor(Math.log10(value) + 1e-9);
+                    var lead = Math.round((value / Math.pow(10, power)) * 1e6) / 1e6;
+                    if (lead !== 1 && lead !== 2 && lead !== 5) return "";
+                    var decades = this.min > 0 ? Math.max(1, Math.log10(this.max / this.min)) : 1;
+                    // Platz: waagerecht nach der laengsten Beschriftung, senkrecht nach der Zeilenhoehe
+                    var room = this.isHorizontal() ? this.width / (((format(this.min).length + format(this.max).length) / 2) * 7.5 + 18) : this.height / 24;
+                    if (lead !== 1) return decades * 3 <= room ? format(value) : "";
+                    // eine Beschriftung, die rechts ueber den Rand des Diagramms ragte, entfaellt
+                    // (slack: freier Rand rechts neben der Zeichenflaeche)
+                    // - ausser am Ende der Achse selbst: dafuer haelt Chart.js den Platz frei
+                    if (this.isHorizontal() && this.max > this.min && value < this.max) {
+                        var rest = (1 - Math.log10(value / this.min) / Math.log10(this.max / this.min)) * this.width;
+                        if (rest + (slack || 0) < format(value).length * 3.5) return "";
+                    }
+                    var every = Math.max(1, Math.ceil((decades + 1) / Math.max(1, room)));
+                    // gezaehlt ab der kleinsten Zehnerpotenz der Achse
+                    var first = Math.ceil(Math.log10(this.min) - 1e-9);
+                    return (power - first) % every === 0 ? format(value) : "";
                 },
             },
         };
+        if (log) {
+            // Zwischenlinien (2 ... 9) deutlich zarter als die Linien der Zehnerpotenzen
+            axis.grid = {
+                color: function (ctx) {
+                    var value = ctx.tick ? ctx.tick.value : 0;
+                    var major = value > 0 && Math.abs(Math.log10(value) - Math.round(Math.log10(value))) < 1e-9;
+                    return major ? Chart.defaults.borderColor : css((theme || readTheme()).text, 0.045);
+                },
+            };
+        }
         Object.keys(extra || {}).forEach(function (key) {
             if (extra[key] !== undefined) axis[key] = extra[key];
         });
@@ -503,6 +550,8 @@
         });
     }
 
+    var LOG_EDGE = 20;
+
     function configPoints(el, kind, data) {
         var p = points(kind, data);
         if (!p) return null;
@@ -519,7 +568,11 @@
         };
         var xTitle = el.dataset.xTitle || p.xName;
         var yTitle = el.dataset.yTitle || (p.series.length === 1 ? p.series[0].name : "");
+        var connect = kind === "scatter" && flag(el, "connect");
         var datasets = p.series.map(function (s) {
+            if (connect) {
+                return { label: s.name, data: s.data, showLine: true, borderWidth: 2, tension: 0, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 8 };
+            }
             return { label: s.name, data: s.data, pointRadius: 4, pointHoverRadius: 6 };
         });
         if (flag(el, "trend")) {
@@ -536,7 +589,10 @@
             data: { datasets: datasets },
             options: {
                 maintainAspectRatio: false,
-                interaction: { mode: "nearest", intersect: true },
+                // Platz fuer die letzte Beschriftung einer logarithmischen x-Achse (sie steht selten am Rand)
+                layout: { padding: { right: logX ? LOG_EDGE : 0 } },
+                // Kurven: der Zeiger muss sie nicht treffen - es gelten die Punkte an seiner x-Stelle
+                interaction: connect ? { mode: "nearest", axis: "x", intersect: false } : { mode: "nearest", intersect: true },
                 plugins: {
                     legend: {
                         display: p.series.length > 1,
@@ -552,9 +608,12 @@
                         },
                         callbacks: {
                             title: function (items) {
-                                return items.length ? items[0].raw.name || items[0].dataset.label || "" : "";
+                                if (!items.length) return "";
+                                if (connect) return (xTitle ? xTitle + ": " : "") + fx(items[0].raw.x);
+                                return items[0].raw.name || items[0].dataset.label || "";
                             },
                             label: function (ctx) {
+                                if (connect) return (ctx.dataset.label || yTitle || "y") + ": " + fy(ctx.raw.y);
                                 var lines = [];
                                 var yName = yTitle || ctx.dataset.label || "y";
                                 if (ctx.raw.name && ctx.dataset.label && yName !== ctx.dataset.label) lines.push(ctx.dataset.label);
@@ -567,10 +626,143 @@
                     },
                 },
                 scales: {
-                    x: numberAxis(fx, logX, { title: axisTitle(xTitle), min: limit(el, "x-min"), max: limit(el, "x-max") }),
+                    x: numberAxis(fx, logX, { title: axisTitle(xTitle), min: limit(el, "x-min"), max: limit(el, "x-max") }, LOG_EDGE),
                     y: numberAxis(fy, logY, { title: axisTitle(yTitle), min: limit(el, "min"), max: limit(el, "max") }),
                 },
             },
+        };
+    }
+
+    /* ---- Histogramm -------------------------------------------------------------
+     * Aus einzelnen Messwerten werden Klassen, gezeichnet wird die Anzahl je Klasse. */
+    function niceStep(raw) {
+        var power = Math.pow(10, Math.floor(Math.log10(raw)));
+        var lead = raw / power;
+        return (lead <= 1 ? 1 : lead <= 2 ? 2 : lead <= 5 ? 5 : 10) * power;
+    }
+
+    function tidy(value) {
+        return parseFloat(value.toPrecision(12));
+    }
+
+    /** Gleich breite Klassen mit glatten Grenzen. */
+    function linearEdges(min, max, target, width) {
+        var step = width > 0 ? width : niceStep((max - min) / target || Math.abs(min) / target || 1);
+        // nie mehr als 200 Klassen - eine zu kleine Breite wird vergroebert
+        if ((max - min) / step > 200) step = niceStep((max - min) / 200);
+        var start = Math.floor(min / step) * step;
+        var edges = [tidy(start)];
+        for (var i = 1; edges[edges.length - 1] <= max && i <= 201; i++) {
+            edges.push(tidy(start + i * step));
+        }
+        return edges;
+    }
+
+    /** Logarithmische Klassen: jede ist um denselben Faktor breiter als die vorige. Grenzen je
+     *  Zehnerstufe bei 1 | 1, 3 | 1, 2, 5 - was der gewuenschten Anzahl am naechsten kommt; liegen
+     *  die Werte dafuer zu eng beieinander, gleichmaessig im Logarithmus geteilt. */
+    function logEdges(min, max, target) {
+        var best = null;
+        [[1], [1, 3], [1, 2, 5]].forEach(function (leads) {
+            var all = [];
+            for (var e = Math.floor(Math.log10(min)); e <= Math.ceil(Math.log10(max)); e++) {
+                leads.forEach(function (lead) {
+                    all.push(tidy(lead * Math.pow(10, e)));
+                });
+            }
+            var from = 0;
+            while (from + 1 < all.length && all[from + 1] <= min) from++;
+            var to = all.length - 1;
+            while (to - 1 > from && all[to - 1] > max) to--;
+            var edges = all.slice(from, to + 1);
+            if (!best || Math.abs(edges.length - 1 - target) < Math.abs(best.length - 1 - target)) best = edges;
+        });
+        if (best.length - 1 >= target * 0.6 || min === max) return best;
+        var edges = [];
+        for (var i = 0; i <= target; i++) {
+            edges.push(parseFloat((min * Math.pow(max / min, i / target)).toPrecision(3)));
+        }
+        edges[0] = Math.min(edges[0], min);
+        edges[target] = Math.max(edges[target], max);
+        return edges;
+    }
+
+    function histogram(el, data) {
+        var series = data.series;
+        // Tabelle mit nur einer Spalte bzw. nur Beschriftungen: das sind die Messwerte
+        if (!series.length && data.labels.length) {
+            series = [
+                {
+                    name: data.labelName || "",
+                    data: data.labels.map(function (label) {
+                        return num(label, data.localized);
+                    }),
+                },
+            ];
+        }
+        var mode = (el.dataset.log || "").toLowerCase();
+        var logX = mode.indexOf("x") >= 0;
+        var usable = function (value) {
+            return value !== null && value !== undefined && isFinite(value) && (!logX || value > 0);
+        };
+        var all = [];
+        series.forEach(function (s) {
+            s.data.forEach(function (value) {
+                if (usable(value)) all.push(value);
+            });
+        });
+        if (!all.length) return null;
+        var min = Math.min.apply(null, all);
+        var max = Math.max.apply(null, all);
+        var wanted = list(el.dataset.bins).map(function (entry) {
+            return num(entry);
+        });
+        var edges;
+        if (wanted.length > 1) {
+            // feste Klassengrenzen
+            edges = wanted
+                .filter(function (value) {
+                    return value !== null;
+                })
+                .sort(function (a, b) {
+                    return a - b;
+                });
+        } else {
+            // Faustregel nach Sturges, wenn keine Anzahl gewuenscht ist
+            var target = wanted[0] > 0 ? Math.min(200, Math.round(wanted[0])) : Math.max(5, Math.min(30, Math.ceil(Math.log2(all.length)) + 1));
+            edges = logX ? logEdges(min, max, target) : linearEdges(min, max, target, num(el.dataset.binWidth) || 0);
+        }
+        if (edges.length < 2) return null;
+        var bins = edges.length - 1;
+        // Grenzen unter 1 mit drei gueltigen Stellen (0,002 statt 0)
+        var edge = function (value) {
+            return value !== 0 && Math.abs(value) < 1 ? small.format(value) : number.format(value);
+        };
+        var xUnit = el.dataset.xUnit || "";
+        var labels = [];
+        for (var i = 0; i < bins; i++) {
+            labels.push(edge(edges[i]) + "\u2013" + edge(edges[i + 1]) + xUnit);
+        }
+        return {
+            labels: labels,
+            series: series.map(function (s) {
+                var counts = labels.map(function () {
+                    return 0;
+                });
+                s.data.forEach(function (value) {
+                    if (!usable(value) || value < edges[0] || value > edges[bins]) return;
+                    // Klasse = [untere Grenze, obere Grenze), die letzte schliesst ihre obere Grenze ein
+                    var at = bins - 1;
+                    for (var k = 1; k < bins; k++) {
+                        if (value < edges[k]) {
+                            at = k - 1;
+                            break;
+                        }
+                    }
+                    counts[at]++;
+                });
+                return { name: s.name, data: counts };
+            }),
         };
     }
 
@@ -579,7 +771,9 @@
         if (kind === "scatter" || kind === "bubble") {
             return configPoints(el, kind, data);
         }
-        if (!data.labels.length) return null;
+        var bins = kind === "histogram";
+        if (bins) data = histogram(el, data);
+        if (!data || !data.labels.length) return null;
         var type = TYPES[kind] || kind;
         var circular = type === "pie" || type === "doughnut" || type === "polarArea";
         var radial = type === "polarArea" || type === "radar";
@@ -588,6 +782,8 @@
         var stacked = flag(el, "stacked");
         var horizontal = kind === "hbar";
         var log = !!el.dataset.log && el.dataset.log !== "false";
+        // Histogramm: "x" meint die Klassen - die Anzahl ist nur mit "y" logarithmisch
+        if (bins) log = /y|true|1/.test((el.dataset.log || "").toLowerCase());
         var fmt = function (value) {
             return number.format(value) + unit;
         };
@@ -622,7 +818,7 @@
                             var name = circular ? ctx.label : ctx.dataset.label;
                             var value = typeof ctx.parsed === "number" ? ctx.parsed : radial ? ctx.parsed.r : horizontal ? ctx.parsed.x : ctx.parsed.y;
                             var text = (name ? name + ": " : "") + (ctx.dataset.yAxisID === "y2" ? fmt2 : fmt)(value);
-                            if (circular && !radial) {
+                            if ((circular && !radial) || bins) {
                                 var total = ctx.dataset.data.reduce(function (a, b) {
                                     return a + (b || 0);
                                 }, 0);
@@ -668,6 +864,13 @@
                     if (kind === "area") set.fill = stacked ? "stack" : "origin";
                     if (type === "radar") set.fill = true;
                     if (circular && !radial) set.hoverOffset = 6;
+                    if (bins) {
+                        // Klassen grenzen aneinander: Balken ohne Luecke ueber die ganze Breite
+                        set.categoryPercentage = 1;
+                        set.barPercentage = data.series.length > 1 ? 0.9 : 0.97;
+                        set.maxBarThickness = 9999;
+                        set.borderRadius = 2;
+                    }
                     if (kind === "combo") {
                         if (lines[i]) {
                             set.type = "line";
@@ -689,7 +892,7 @@
 
     function draw(el, data) {
         var holder = el.closest(".djs-chart");
-        var cfg = data && data.series.length ? config(el, data) : null;
+        var cfg = data && (data.series.length || data.labels.length) ? config(el, data) : null;
         var filled =
             cfg &&
             cfg.data.datasets.some(function (set) {
