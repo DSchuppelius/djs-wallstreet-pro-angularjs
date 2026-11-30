@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.8.0
+-   **Version:** 1.9.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -105,6 +105,17 @@ wires can be attached without calculating:
     var g = d.gate(4, 6, { type: "nand", inputs: 2 }); // DIN/IEC, style: "ansi" -> { in, out }
     var tr = d.transformer(8, 6);                      // -> { p1, p2, s1, s2 }
     var p = d.pot(0, 8, 3, 8, { name: "P1" });         // -> { a, b, w }
+    var th = d.thyristor(0, 10, 2, 10);                // -> { a, k, g }; d.triac -> { a1, a2, g }
+    var k = d.relay(4, 10, { contacts: "co" });        // no, nc, co -> { a1, a2, com, no, nc }
+    d.sevenSegment(8, 9, { value: "12.5", height: 2 });          // display with digits
+    var s = d.sevenSegment(12, 6, { value: "8", pins: true });   // as a component: pins a-g, dp, com
+
+Existing sketches: a calculator that still builds its SVG itself is taken over after loading.
+`djsDraw.adopt(svg)` reads a finished `<svg>` and redraws it in a drawing area, so its text gets
+the fixed size. This happens automatically for every `<svg>` in `.djs-sb__out`; switch it off
+with `window.djsDrawAuto = false` for a page or `<svg data-djs-adopt="off">` for one image. An
+image stays as it is if it contains something the area cannot draw or colors of its own (colors
+that carry meaning, such as the rings of a resistor).
 
 Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
 6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute

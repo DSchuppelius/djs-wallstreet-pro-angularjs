@@ -69,6 +69,12 @@
  *                          inputs: 2, style: "iec" | "ansi" });   -> { in: [...], out }
  *   var tr = d.transformer(x, y, { name: "T1" });   -> { p1, p2, s1, s2 }
  *   var p = d.pot(x1, y1, x2, y2, { name: "P1", value: "10 k" });   -> { a, b, w }
+ *   var th = d.thyristor(x1, y1, x2, y2, { name: "Th1" });   -> { a, k, g }   (Anode -> Kathode)
+ *   var tc = d.triac(x1, y1, x2, y2, { name: "Q1" });        -> { a1, a2, g }
+ *   var k = d.relay(x, y, { name: "K1", contacts: "no" | "nc" | "co" });
+ *       -> { a1, a2, com, no, nc }   (Spule bei x, Kontakt zwei Einheiten rechts davon)
+ *   d.sevenSegment(x, y, { value: "12.5", height: 3, color: "error" });   // Anzeige mit Ziffern
+ *   var s = d.sevenSegment(x, y, { value: "8", pins: true });   // als Baustein -> pins.a ... g, dp, com
  *   d.wire([ic.pins.OUT, [8, 2], t.b]);
  *
  * Ohne eigenes Skript: <div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,6,2.4,
@@ -97,8 +103,8 @@
         error: "var(--color-error, #ec4647)",
         surface: "var(--color-base-100, Canvas)",
     };
-    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot"];
-    var MULTI = { ic: 2, opamp: 2, transistor: 2, gate: 2, transformer: 2, pot: 4 }; // Zahl der Koordinaten
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot", "thyristor", "triac", "relay", "sevenSegment"];
+    var MULTI = { ic: 2, opamp: 2, transistor: 2, gate: 2, transformer: 2, pot: 4, thyristor: 4, triac: 4, relay: 2, sevenSegment: 2 }; // Zahl der Koordinaten
     var german = /^de/i.test(root.lang || "");
     var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
 
@@ -931,6 +937,209 @@
         pxArrow(ctx, tip[0], tip[1], tip[0] - w[0], tip[1] - w[1], 7, pen);
     };
 
+    /* ---- Thyristor, Triac, Relais, Sieben-Segment-Anzeige ------------------------------ */
+
+    /** dritter Anschluss quer zur Mitte eines Bauteils: eine Rastereinheit daneben */
+    function sidePin(x1, y1, x2, y2, o, dn, up) {
+        var horizontal = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+        var cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+        var side = (o.flip ? -1 : 1) * (up ? 1 : -1);
+        return horizontal ? [cx, cy - dn * side] : [cx + side, cy];
+    }
+
+    PINS.thyristor = function (x1, y1, x2, y2, o, dn) {
+        // Steueranschluss: bei waagerechtem Bauteil unten, bei senkrechtem links (flip: andere Seite)
+        return { a: [x1, y1], k: [x2, y2], g: sidePin(x1, y1, x2, y2, o, dn, false) };
+    };
+
+    PINS.triac = function (x1, y1, x2, y2, o, dn) {
+        var out = { a1: [x1, y1], a2: [x2, y2], g: sidePin(x1, y1, x2, y2, o, dn, false) };
+        out.mt1 = out.a1;
+        out.mt2 = out.a2;
+        return out;
+    };
+
+    PINS.relay = function (x, y, o, dn) {
+        var kind = String(o.contacts || "no").toLowerCase();
+        var out = { a1: [x, y - dn], a2: [x, y + dn], com: [x + 2, y + dn] };
+        if (kind === "nc") out.nc = [x + 2, y - dn];
+        else if (kind === "co") {
+            out.nc = [x + 2, y - dn];
+            out.no = [x + 3, y - dn];
+        } else out.no = [x + 2, y - dn];
+        return out;
+    };
+
+    var SEGMENT_PINS = ["a", "b", "c", "d", "e", "f", "g", "dp"];
+
+    PINS.sevenSegment = function (x, y, o, dn) {
+        if (!o.pins) {
+            var count = digits(o.value).length || 1;
+            var height = clamp(o.height, 0.5, 40, 3);
+            return { width: count * height * 0.62 + 0.3, height: height };
+        }
+        var g = PINS.ic(x, y, { left: SEGMENT_PINS, bottom: [null, null, "COM"], width: 5 }, dn);
+        g.pins.com = g.pins.COM;
+        return g;
+    };
+
+    function gated(ctx, n, o, type) {
+        var g = PINS[type](n[0], n[1], n[2], n[3], o, ctx.dn);
+        var x1 = ctx.X(n[0]), y1 = ctx.Y(n[1]), x2 = ctx.X(n[2]), y2 = ctx.Y(n[3]);
+        var length = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+        if (length < 1) return;
+        var horizontal = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+        var cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+        var w = px(ctx, g.g);
+        // Beschriftung auf die Seite, die dem Steueranschluss gegenueberliegt
+        var side = horizontal ? (w[1] < cy ? "below" : "above") : w[0] > cx ? "left" : "right";
+        DRAW.part(ctx, n, merge(o, { side: o.side || side, flip: false }), type);
+        var k = Math.min(1, length / 22);
+        var ux = (x2 - x1) / length, uy = (y2 - y1) / length;
+        var reach = Math.sqrt((w[0] - cx) * (w[0] - cx) + (w[1] - cy) * (w[1] - cy)) || 1;
+        var nx = (w[0] - cx) / reach, ny = (w[1] - cy) / reach;
+        // vom Ende des Kathodenstrichs schraeg zur Mittelachse, dann gerade zum Anschluss
+        pxPoly(ctx, [[cx + ux * 8 * k + nx * 8 * k, cy + uy * 8 * k + ny * 8 * k], [cx + nx * 17 * k, cy + ny * 17 * k], w], false, penOf(ctx, o));
+    }
+
+    PARTS.thyristor = PARTS.diode;
+    PARTS.triac = {
+        half: 8, neg: 10, pos: 10,
+        draw: function (t) {
+            t.line(-8, -10, -8, 10);
+            t.line(8, -10, 8, 10);
+            t.poly([[-8, -10], [-8, 0], [8, -5]], true);
+            t.poly([[8, 0], [8, 10], [-8, 5]], true);
+        },
+    };
+
+    DRAW.thyristor = function (ctx, n, o) {
+        gated(ctx, n, o, "thyristor");
+    };
+
+    DRAW.triac = function (ctx, n, o) {
+        gated(ctx, n, o, "triac");
+    };
+
+    DRAW.relay = function (ctx, n, o) {
+        var g = PINS.relay(n[0], n[1], o, ctx.dn);
+        var pen = penOf(ctx, o);
+        var k = Math.min(1, ctx.s / 36);
+        var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+        var top = cy - ctx.s, bottom = cy + ctx.s;
+        // Spule: Kasten mit Anschluessen oben und unten
+        pxPoly(ctx, [[cx - 14 * k, cy - 8 * k], [cx + 14 * k, cy - 8 * k], [cx + 14 * k, cy + 8 * k], [cx - 14 * k, cy + 8 * k]], true, pen);
+        pxLine(ctx, cx, top, cx, cy - 8 * k, pen);
+        pxLine(ctx, cx, cy + 8 * k, cx, bottom, pen);
+        // Kontakt: Zunge vom gemeinsamen Anschluss (unten) nach oben
+        var x2 = ctx.X(n[0] + 2), x3 = ctx.X(n[0] + 3);
+        pxLine(ctx, x2, bottom, x2, cy + 10 * k, pen);
+        pxLine(ctx, x2, top, x2, cy - 10 * k, pen);
+        if (g.nc) {
+            // Oeffner: die Zunge liegt am Anschlag an
+            pxLine(ctx, x2, cy - 10 * k, x2 + 7 * k, cy - 10 * k, pen);
+            pxLine(ctx, x2, cy + 10 * k, x2 + 7 * k, cy - 12 * k, pen);
+            if (g.no) pxPoly(ctx, [[x3, top], [x3, cy - 10 * k], [Math.min(x3, x2 + 16 * k), cy - 10 * k]], false, pen);
+        } else {
+            pxLine(ctx, x2, cy + 10 * k, x2 - 9 * k, cy - 8 * k, pen);
+        }
+        // Wirkverbindung Spule - Kontakt
+        var linkTo = g.nc ? x2 + 2 * k : x2 - 5 * k;
+        ctx.el("line", merge({ x1: round(cx + 14 * k), y1: round(cy), x2: round(linkTo), y2: round(cy) }, pen, { "stroke-width": 1, "stroke-dasharray": "3 3", "stroke-linecap": "butt" }));
+        var both = o.name && o.value, size = ctx.size("s");
+        if (o.name) label(ctx, cx - 14 * k - 6, cy - (both ? size * 0.62 : 0), String(o.name).slice(0, 30), { size: "s", anchor: "end" });
+        if (o.value) label(ctx, cx - 14 * k - 6, cy + (both ? size * 0.62 : 0), String(o.value).slice(0, 30), { size: "s", fill: "muted", anchor: "end" });
+    };
+
+    /* Sieben Segmente: a oben, b/c rechts, d unten, e/f links, g Mitte */
+    var GLYPHS = {
+        0: "abcdef", 1: "bc", 2: "abdeg", 3: "abcdg", 4: "bcfg", 5: "acdfg", 6: "acdefg", 7: "abc", 8: "abcdefg", 9: "abcdfg",
+        "-": "g", _: "d", " ": "", A: "abcefg", b: "cdefg", C: "adef", c: "deg", d: "bcdeg", E: "adefg", F: "aefg", H: "bcefg", h: "cefg",
+        L: "def", n: "ceg", o: "cdeg", P: "abefg", r: "eg", t: "defg", U: "bcdef", u: "cde", "°": "abfg",
+    };
+
+    /** Text -> Stellen: [{ on: "abc", dp: true }]; ein Punkt gehoert zur Stelle davor */
+    function digits(value) {
+        var text = value == null ? "" : String(value).slice(0, 16);
+        var out = [];
+        for (var i = 0; i < text.length; i++) {
+            var ch = text[i];
+            if ((ch === "." || ch === ",") && out.length && !out[out.length - 1].dp) {
+                out[out.length - 1].dp = true;
+                continue;
+            }
+            var on = GLYPHS[ch];
+            if (on === undefined) on = GLYPHS[ch.toUpperCase()] !== undefined ? GLYPHS[ch.toUpperCase()] : GLYPHS[ch.toLowerCase()];
+            out.push({ on: on === undefined ? (ch === "." || ch === "," ? "" : "g") : on, dp: ch === "." || ch === "," });
+        }
+        return out;
+    }
+
+    /** Stellen zeichnen: linke obere Ecke (x, y), Hoehe h der Ziffern in Pixeln */
+    function segments(ctx, x, y, h, list, o) {
+        var lit = ctx.color(o.color || "error");
+        var ink = ctx.color("ink").c;
+        var w = h * 0.5; // Breite einer Ziffer
+        var t = Math.max(1.5, h * 0.1); // Staerke eines Segments
+        var step = h * 0.62;
+        // Segment als Sechseck zwischen zwei Punkten
+        var bar = function (x1, y1, x2, y2, on) {
+            var horizontal = y1 === y2;
+            var a = t / 2;
+            var points = horizontal
+                ? [[x1 + a, y1 - a], [x2 - a, y1 - a], [x2, y1], [x2 - a, y1 + a], [x1 + a, y1 + a], [x1, y1]]
+                : [[x1 - a, y1 + a], [x1, y1], [x1 + a, y1 + a], [x1 + a, y2 - a], [x1, y2], [x1 - a, y2 - a]];
+            var text = points
+                .map(function (p) {
+                    return round(p[0]) + "," + round(p[1]);
+                })
+                .join(" ");
+            ctx.el("polygon", on ? { points: text, fill: lit.c } : { points: text, fill: ink, "fill-opacity": 0.1 });
+        };
+        list.forEach(function (digit, i) {
+            var l = x + i * step + t / 2, r = l + w - t / 2 - t / 2;
+            var top = y + t / 2, mid = y + h / 2, bottom = y + h - t / 2;
+            var has = function (segment) {
+                return digit.on.indexOf(segment) >= 0;
+            };
+            bar(l, top, r, top, has("a"));
+            bar(r, top, r, mid, has("b"));
+            bar(r, mid, r, bottom, has("c"));
+            bar(l, bottom, r, bottom, has("d"));
+            bar(l, mid, l, bottom, has("e"));
+            bar(l, top, l, mid, has("f"));
+            bar(l, mid, r, mid, has("g"));
+            var dot = { cx: round(r + t * 1.1), cy: round(bottom), r: round(t * 0.6) };
+            ctx.el("circle", digit.dp ? merge(dot, { fill: lit.c }) : merge(dot, { fill: ink, "fill-opacity": 0.1 }));
+        });
+    }
+
+    DRAW.sevenSegment = function (ctx, n, o) {
+        var list = digits(o.value);
+        if (!list.length) list = [{ on: "", dp: false }];
+        if (o.pins) {
+            // als Baustein: Anschluesse a bis g, dp und der gemeinsame Anschluss
+            var g = PINS.sevenSegment(n[0], n[1], o, ctx.dn);
+            DRAW.ic(ctx, n, { left: SEGMENT_PINS, bottom: [null, null, "COM"], width: 5, stroke: o.stroke });
+            var left = ctx.X(n[0] + 1.7), right = ctx.X(n[0] + 5) - 8;
+            var top = Math.min(ctx.Y(n[1] - ctx.dn), ctx.Y(n[1] + ctx.dn * g.rows));
+            var room = Math.abs(ctx.Y(n[1] + ctx.dn * g.rows) - ctx.Y(n[1] - ctx.dn));
+            var h = Math.max(8, Math.min(room * 0.6, (right - left) / 0.62));
+            segments(ctx, (left + right) / 2 - h * 0.31, top + (room - h) / 2, h, [list[0]], o);
+            if (o.name) label(ctx, (left + right) / 2, top + 6, String(o.name).slice(0, 30), { size: "s", anchor: "middle", valign: "top" });
+            return;
+        }
+        var size = PINS.sevenSegment(n[0], n[1], o, ctx.dn);
+        var x0 = ctx.X(n[0]);
+        var y0 = Math.min(ctx.Y(n[1]), ctx.Y(n[1] + ctx.dn * size.height));
+        var hpx = size.height * ctx.s, wpx = size.width * ctx.s;
+        var pad = Math.max(3, hpx * 0.12);
+        ctx.el("rect", merge({ x: round(x0), y: round(y0), width: round(wpx), height: round(hpx), rx: 3, fill: ctx.color("ink").c, "fill-opacity": 0.08 }, stroke(ctx, { stroke: o.stroke, width: 1 }, "ink")));
+        ctx.box(x0, y0, x0 + wpx, y0 + hpx);
+        segments(ctx, x0 + pad, y0 + pad, hpx - 2 * pad, list, o);
+        if (o.name) label(ctx, x0 + wpx / 2, y0 - 4, String(o.name).slice(0, 30), { size: "s", anchor: "middle", valign: "bottom" });
+    };
+
     /* ---- Zeichnen ---------------------------------------------------------------- */
     function context(st, scale, ink, emit, bounds) {
         var o = st.opts;
@@ -1461,4 +1670,230 @@
     } else {
         init();
     }
+})();
+
+/*
+ * Bestehende SVG-Zeichnungen der Rechner uebernehmen. Benutzt nur die oeffentliche Schnittstelle
+ * (djsDraw.create und die Zeichenbefehle).
+ *
+ *   djsDraw.adopt(svg, { maxWidth, maxHeight, title })
+ *       Liest ein fertiges <svg> (rect, line, circle, ellipse, polygon, polyline, path, text, g mit
+ *       translate) und zeichnet es in einer Zeichenflaeche neu. Die viewBox wird zum Motiv, die
+ *       Schrift bekommt die feste Groesse der Zeichenflaeche. Rueckgabe: die Zeichenflaeche oder
+ *       false - dann bleibt das alte <svg> unveraendert stehen (unbekanntes Element, Pfad aus
+ *       mehreren Teilen, andere Drehung/Skalierung als translate).
+ *
+ *   Automatik: Jedes <svg> in .djs-sb__out, das nicht schon in einer Zeichenflaeche steckt, wird
+ *   uebernommen - auch nach jedem neuen Rechenlauf. Abschalten:
+ *       fuer die Seite   window.djsDrawAuto = false;
+ *       fuer ein Bild    <svg data-djs-adopt="off">
+ *
+ * Nicht uebernommen wird ausserdem ein Bild mit eigenen Farben (alles ausser Textfarbe, Farben
+ * des Themes und Weiss): dort traegt die Farbe Bedeutung, etwa die Ringe eines Widerstands.
+ *
+ * Geladen wird djs-draw.js dafuer auch auf Seiten, deren Inhalt "createElementNS" enthaelt
+ * (includes/draw.php).
+ */
+(function () {
+    "use strict";
+    if (!window.djsDraw || window.djsDraw.adopt) return;
+
+    function adopt(svg, opts) {
+        opts = opts || {};
+        if (!svg || !svg.parentNode) return false;
+        var vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+        if (vb.length !== 4 || !(vb[2] > 0) || !(vb[3] > 0)) return false;
+        // Hoechstbreite des alten Bildes in Pixeln (im Inhalt steht sie oft in rem)
+        var own = svg.style.maxWidth ? parseFloat(getComputedStyle(svg).maxWidth) : 0;
+        var maxW = own || opts.maxWidth || Math.round(vb[2] * 1.25);
+        if (maxW < 160) maxW = 160;
+        var maxH = opts.maxHeight || 352;
+        // geschaetzter Massstab: Linienstaerken stehen im alten Bild in viewBox-Einheiten
+        var est = Math.min(maxW / vb[2], maxH / vb[3]);
+        var cmds = [], ok = true, fonts = [];
+
+        function attr(e, n) {
+            var v = e.getAttribute(n);
+            if (v === null || v === "") v = e.style ? e.style.getPropertyValue(n) : "";
+            return v === "" ? null : v;
+        }
+        function num(e, n) { var v = parseFloat(e.getAttribute(n)); return isNaN(v) ? 0 : v; }
+        // Farben des alten Bildes -> Namen der Zeichenflaeche. Verglichen wird, was der Browser
+        // aus der Angabe macht (currentColor, var(), rgb()). Eine Farbe, die keiner Themefarbe
+        // entspricht, traegt Bedeutung (Farbringe eines Widerstands): dann wird nicht uebernommen.
+        var probe = svg.ownerDocument.createElement("span");
+        probe.style.display = "none";
+        svg.parentNode.insertBefore(probe, svg);
+        var seen = {};
+        function rgb(v) {
+            if (seen[v] === undefined) {
+                probe.style.color = "";
+                probe.style.color = v;
+                var m = probe.style.color ? /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(getComputedStyle(probe).color) : null;
+                seen[v] = m ? [Math.round(m[1]), Math.round(m[2]), Math.round(m[3])].join(",") : "";
+            }
+            return seen[v];
+        }
+        var THEME = [
+            ["primary", rgb("var(--color-primary, #ff8a00)")],
+            ["ink", rgb("currentColor")],
+            ["surface", rgb("var(--color-base-100, Canvas)")],
+            ["secondary", rgb("var(--color-secondary, #f47230)")],
+            ["ink", "255,255,255"], // Weiss mit Deckkraft: Aufhellung in der Textfarbe
+        ];
+        function col(v, dflt) {
+            if (v === null || v === undefined) return dflt;
+            v = String(v).trim();
+            if (v === "none" || v === "transparent") return "none";
+            var value = rgb(v);
+            for (var i = 0; value && i < THEME.length; i++) {
+                if (THEME[i][1] === value) return THEME[i][0];
+            }
+            ok = false;
+            return "ink";
+        }
+        function lvl(v) { v = parseFloat(v); if (isNaN(v)) return 4; return v <= 0.18 ? 1 : v <= 0.35 ? 2 : v <= 0.7 ? 3 : 4; }
+        // Deckkraft, die in der Farbe selbst steckt: rgba(255,255,255,.08), rgb(0 0 0 / 20%), #rrggbbaa
+        function alpha(v) {
+            v = String(v || "");
+            var m = /^(?:rgba|hsla)\(.*,\s*([\d.]+%?)\s*\)$/i.exec(v) || /\/\s*([\d.]+%?)\s*\)$/.exec(v);
+            if (m) return /%$/.test(m[1]) ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+            m = /^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/i.exec(v);
+            if (m) return parseInt(m[1] ? m[1] + m[1] : m[2], 16) / 255;
+            return 1;
+        }
+        function look(e, shape) {
+            var o = {}, f = col(attr(e, "fill"), shape ? "ink" : "none"), s = col(attr(e, "stroke"), "none");
+            o.fill = f;
+            if (f !== "none") {
+                var fo = attr(e, "fill-opacity"), op = attr(e, "opacity");
+                o.level = lvl((fo !== null ? parseFloat(fo) : (op !== null ? parseFloat(op) : 1)) * alpha(attr(e, "fill")));
+            }
+            o.stroke = s;
+            if (s !== "none") {
+                var w = parseFloat(attr(e, "stroke-width"));
+                o.width = Math.max(0.6, Math.min(6, (isNaN(w) ? 1 : w) * est));
+                var so = parseFloat(attr(e, "stroke-opacity"));
+                if (isNaN(so)) so = 1;
+                if (s === "ink" && so * alpha(attr(e, "stroke")) < 0.7) o.stroke = "muted";
+                var da = attr(e, "stroke-dasharray");
+                if (da && da !== "none") o.dash = true;
+            }
+            return o;
+        }
+        function pts(str, tx, ty) {
+            var n = (str || "").trim().split(/[\s,]+/).map(Number), out = [];
+            for (var i = 0; i + 1 < n.length; i += 2) out.push([n[i] + tx, n[i + 1] + ty]);
+            return out;
+        }
+        // SVG fuellt auch einen offenen Linienzug (die Flaeche wird gedanklich geschlossen): hier
+        // als geschlossene Flaeche ohne Rand plus offener Linienzug
+        function filled(list, o, closed) {
+            if (closed || o.fill === "none") {
+                o.closed = closed;
+                cmds.push(["poly", list, o]);
+                return;
+            }
+            cmds.push(["poly", list, { closed: true, fill: o.fill, level: o.level, stroke: "none" }]);
+            if (o.stroke !== "none") cmds.push(["poly", list, { closed: false, stroke: o.stroke, width: o.width, dash: o.dash }]);
+        }
+        function walk(node, tx, ty) {
+            for (var i = 0; i < node.children.length && ok; i++) {
+                var e = node.children[i], tag = e.tagName.toLowerCase(), tr = e.getAttribute("transform") || "";
+                if (tag === "title" || tag === "desc") continue;
+                if (tag === "g") {
+                    var m = /^\s*translate\(\s*([-\d.eE]+)[\s,]*([-\d.eE]+)?\s*\)\s*$/.exec(tr);
+                    if (tr && !m) { ok = false; break; }
+                    walk(e, tx + (m ? +m[1] : 0), ty + (m && m[2] ? +m[2] : 0));
+                    continue;
+                }
+                if (tag === "text") {
+                    var r = /^\s*rotate\(\s*([-\d.eE]+)/.exec(tr);
+                    if (tr && !r) { ok = false; break; }
+                    var fs = parseFloat(attr(e, "font-size")) || 13;
+                    fonts.push(fs);
+                    cmds.push(["text", num(e, "x") + tx, num(e, "y") + ty, e.textContent, {
+                        anchor: attr(e, "text-anchor") || "start",
+                        valign: "bottom",
+                        rotate: r ? -parseFloat(r[1]) : 0,
+                        fill: col(attr(e, "fill"), "ink"),
+                        bold: /bold|[6-9]00/.test(attr(e, "font-weight") || ""),
+                        _fs: fs
+                    }]);
+                    continue;
+                }
+                if (tr) { ok = false; break; }
+                if (tag === "rect") {
+                    var ro = look(e, true);
+                    if (num(e, "rx") > 0) ro.rx = Math.min(40, num(e, "rx") * est);
+                    cmds.push(["rect", num(e, "x") + tx, num(e, "y") + ty, num(e, "width"), num(e, "height"), ro]);
+                } else if (tag === "line") {
+                    cmds.push(["line", num(e, "x1") + tx, num(e, "y1") + ty, num(e, "x2") + tx, num(e, "y2") + ty, look(e, false)]);
+                } else if (tag === "circle") {
+                    cmds.push(["circle", num(e, "cx") + tx, num(e, "cy") + ty, num(e, "r"), look(e, true)]);
+                } else if (tag === "polygon" || tag === "polyline") {
+                    filled(pts(e.getAttribute("points"), tx, ty), look(e, true), tag === "polygon");
+                } else if (tag === "path" || tag === "ellipse") {
+                    // Boegen und Kurven: als Linienzug mit 64 Stuetzstellen
+                    var len = 0;
+                    try { len = e.getTotalLength(); } catch (err) { len = 0; }
+                    var dd = e.getAttribute("d") || "";
+                    if (!(len > 0) || (tag === "path" && (dd.match(/[Mm]/g) || []).length !== 1)) { ok = false; break; }
+                    var list = [], steps = 64;
+                    for (var k = 0; k <= steps; k++) {
+                        var p = e.getPointAtLength(len * k / steps);
+                        list.push([p.x + tx, p.y + ty]);
+                    }
+                    filled(list, look(e, true), tag === "ellipse" || /[Zz]\s*$/.test(dd));
+                } else {
+                    ok = false;
+                }
+            }
+        }
+
+        walk(svg, 0, 0);
+        probe.remove();
+        if (!ok || !cmds.length) return false;
+
+        var big = Math.max.apply(null, fonts.concat([0]));
+        var wrap = svg.ownerDocument.createElement("div");
+        svg.parentNode.insertBefore(wrap, svg);
+        var d = window.djsDraw.create(wrap, {
+            x: vb[0], y: vb[1], width: vb[2], height: vb[3],
+            maxWidth: maxW, maxHeight: maxH,
+            title: svg.getAttribute("aria-label") || opts.title || ""
+        });
+        cmds.forEach(function (c) {
+            var o = c[c.length - 1];
+            if (c[0] === "text") { o.size = o._fs < big * 0.8 ? "s" : "m"; delete o._fs; }
+            d[c[0]].apply(d, c.slice(1));
+        });
+        svg.parentNode.removeChild(svg);
+        return d;
+    }
+
+    window.djsDraw.adopt = adopt;
+
+    // Automatik: alte Zeichnungen in den Ergebniskarten uebernehmen, auch nach jedem Rechenlauf
+    function scan() {
+        [].slice.call(document.querySelectorAll(".djs-sb__out svg")).forEach(function (s) {
+            if (s._djsTried || s.closest(".djs-draw") || s.getAttribute("data-djs-adopt") === "off") return;
+            s._djsTried = true;
+            try { adopt(s); } catch (e) { /* altes Bild bleibt stehen */ }
+        });
+    }
+    var pending = false;
+    function later() {
+        if (pending) return;
+        pending = true;
+        Promise.resolve().then(function () {
+            pending = false;
+            if (window.djsDrawAuto !== false) scan();
+        });
+    }
+    if (window.MutationObserver) {
+        new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", later);
+    else later();
 })();

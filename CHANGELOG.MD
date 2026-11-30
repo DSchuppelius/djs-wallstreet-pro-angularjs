@@ -1,5 +1,21 @@
 ### Versionhistory
 
+#### Version 1.9.0:
+    1. Drawing area: more components for circuit diagrams
+       1. d.thyristor and d.triac (with gate connection), d.relay (coil with normally open,
+          normally closed or changeover contact) - each returns its connections
+       2. d.sevenSegment: seven-segment display showing digits, decimal points and some
+          letters, or as a component with the pins a to g, dp and com
+    2. Existing sketches of the calculators are taken over: djsDraw.adopt(svg) reads a
+       finished <svg> and redraws it in a drawing area, so text and line widths get their
+       fixed size at every width. Automatic for every <svg> in .djs-sb__out, also after each
+       new calculation (off: window.djsDrawAuto = false or <svg data-djs-adopt="off">). The
+       script is therefore also loaded on pages whose content builds an SVG itself
+       1. An image stays as it is if it contains something the area cannot draw, or colors of
+          its own - colors that carry meaning, such as the rings of a resistor
+       2. Maximum widths given in rem, colors with built-in opacity, filled open outlines and
+          rounded corners are carried over
+
 #### Version 1.8.0:
     1. Drawing area: more for circuit diagrams
        1. Components with several connections, placed on the grid; each call returns the
