@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.5.0
+-   **Version:** 1.6.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -58,3 +58,28 @@ and draws how many fall into each class. `bins` is the wanted number of classes 
 limits stay round) or a list of fixed limits (`bins="0;10;100;1000"`), `bin-width` a fixed
 width. `log="x"` makes the classes logarithmic (each one wider by the same factor, values above
 0 only), `log="y"` the counts.
+
+## Drawings
+
+`djsDraw` is a central drawing area for sketches true to scale (cuts, sections, floor plans).
+The calculator states measures in real units; the area works out the scale itself and draws in
+screen pixels, so text and line widths stay the same at every width. It redraws on resize, on
+the change between light and dark and before printing.
+
+    [djs-draw id="zn-skizze" title="View of the first panels"]
+
+    var d = djsDraw.create("zn-skizze", { width: 6, height: 2.4, maxWidth: 420, maxHeight: 260 });
+    d.rect(0, 0, 6, 2.4, { fill: "primary", level: 2 });
+    d.dimH(0, 6, 2.4, "6,00 m");
+    d.dimV(0, 0, 2.4, "2,40 m");
+
+The target is the id of a `[djs-draw]` area or an element (for example a result card - the area
+then attaches itself there). Commands: `rect`, `line`, `poly`, `circle`, `arc`, `text`, `dimH`,
+`dimV`, `note`, `clear`. Colors only by name (`primary`, `secondary`, `success`, `warning`,
+`error`, `ink`, `muted`, `surface`), `level` 1-4 for the opacity of a fill, text sizes `s`, `m`,
+`l`. A command with a value that is not finite is skipped, after 2,000 commands further ones
+are skipped (`d.full`), and an error inside the area never stops the calculator.
+
+Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
+6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute
+changes. All options are described at the top of `assets/js/djs-draw.js`.

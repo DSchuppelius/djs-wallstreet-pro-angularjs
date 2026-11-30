@@ -1,5 +1,22 @@
 ### Versionhistory
 
+#### Version 1.6.0:
+    1. Central drawing area djsDraw for sketches true to scale, loaded only on pages that use it
+       1. The calculator states measures in real units, the area works out the scale and draws
+          in screen pixels: text and line widths are the same at every width. Redraws on
+          resize, on the change between light and dark and before printing
+       2. djsDraw.create(target, options) with rect, line, poly, circle, arc, text, dimH, dimV,
+          note, clear; room for dimension lines and texts outside the subject is reserved
+          automatically
+       3. Colors only by name (theme colors), fill opacity in levels, text sizes s/m/l (one
+          step smaller on screens below 600 px)
+       4. Guards: commands with values that are not finite are skipped, an area without a
+          valid extent stays hidden, at most 2,000 commands per drawing (d.full), errors inside
+          the area never stop the calculator
+       5. Shortcode [djs-draw id="..." title="..."] places an area; an element with
+          data-djs-draw (JSON) draws without a script of its own and redraws on change
+       6. "Save as image" stores the drawing as PNG
+
 #### Version 1.5.0:
     1. New chart type histogram: single values are counted in classes
        1. bins: wanted number of classes (roughly - the limits stay round) or fixed limits;

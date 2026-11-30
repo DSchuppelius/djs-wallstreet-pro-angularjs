@@ -1,0 +1,103 @@
+/*
+ * Zeichenflaeche ([djs-draw] / djsDraw.create, siehe assets/js/djs-draw.js).
+ * Rahmen wie bei den Diagrammen; Farben und Abstaende kommen vom Theme (CSS-Variablen).
+ */
+.djs-draw {
+    margin: 1.5rem 0;
+    padding: 1rem 1rem 0.75rem;
+    border: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+    border-radius: var(--radius-small, 0.6rem);
+    background: var(--glass-tile, color-mix(in oklab, currentColor 4%, transparent));
+}
+
+.djs-draw[hidden],
+.djs-draw__tools[hidden] {
+    display: none;
+}
+
+/* in einer Ergebniskarte eines Rechners: die Karte ist schon der Rahmen */
+.djs-draw--inline {
+    margin: 0.75rem 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.djs-draw__title {
+    margin: 0 0 0.75rem;
+    font-size: 1.05rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: left;
+}
+
+.djs-draw__plot {
+    min-width: 0;
+    line-height: 0;
+}
+
+/* Die Zeichnung ist in Pixeln gerechnet: nie strecken (aeltere Regeln der Rechner-Karten fuer
+   svg und svg text gelten hier nicht) */
+.djs-draw__plot > .djs-draw__svg,
+.djs-sb__card .djs-draw__plot > .djs-draw__svg {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    margin: 0 auto;
+    overflow: visible;
+}
+
+.djs-draw__svg text {
+    font-weight: 400;
+}
+
+.djs-draw__note {
+    margin: 0.5rem 0 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    text-align: center;
+    opacity: 0.75;
+}
+
+.djs-draw__tools {
+    margin-top: 0.25rem;
+    text-align: right;
+}
+
+.djs-draw__save {
+    padding: 0.25rem 0.125rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.8125rem;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    opacity: 0.7;
+    cursor: pointer;
+}
+
+.djs-draw__save:hover,
+.djs-draw__save:focus-visible {
+    opacity: 1;
+}
+
+@media (max-width: 40rem) {
+    .djs-draw {
+        padding: 0.75rem 0.5rem 0.5rem;
+    }
+}
+
+@media print {
+    .djs-draw {
+        border-color: #ccc;
+        background: none;
+        break-inside: avoid;
+    }
+
+    .djs-draw__tools {
+        display: none;
+    }
+}

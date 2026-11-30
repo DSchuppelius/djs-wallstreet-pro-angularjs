@@ -1,0 +1,740 @@
+/*
+ * Created on   : Tue Dec 01 2026
+ * Author       : Daniel Jörg Schuppelius
+ * Author Uri   : https://schuppelius.org
+ * Filename     : djs-draw.js
+ * License      : GNU General Public License v3 or later
+ * License Uri  : http://www.gnu.org/licenses/gpl.html
+ *
+ * Zentrale Zeichenflaeche fuer massstaebliche Skizzen (Zuschnitte, Schnitte, Grundrisse).
+ *
+ * Der Rechner nennt Masse in echten Einheiten (mm, m). Die Flaeche rechnet den Massstab selbst
+ * aus und zeichnet in Bildschirmpixeln: Schrift und Linienstaerken bleiben bei jeder Breite
+ * gleich. Bei Groessenaenderung, Wechsel hell/dunkel und vor dem Drucken wird neu gezeichnet.
+ *
+ *   var d = djsDraw.create(ziel, { width: 6, height: 2.4, maxWidth: 420, maxHeight: 260,
+ *                                  yUp: false, title: "Ansicht" });
+ *   d.rect(x, y, w, h, { fill: "primary", level: 2, stroke: "ink" });
+ *   d.line(x1, y1, x2, y2, { stroke: "ink", dash: true, width: 1 });
+ *   d.poly([[x, y], ...], { closed: true, fill: "primary", level: 1 });
+ *   d.circle(cx, cy, r, { ... });            // px: true - Halbmesser in Pixeln (Markierung)
+ *   d.arc(cx, cy, r, von, bis, { ... });     // Winkel in Grad, 0 = rechts, gegen den Uhrzeiger
+ *   d.text(x, y, "Text", { anchor: "middle", valign: "middle", rotate: 0, size: "m" });
+ *   d.dimH(x1, x2, y, "6,00 m", { side: "below", offset: 0 });   // Masslinie
+ *   d.dimV(x, y1, y2, "2,40 m", { side: "left", offset: 0 });
+ *   d.note("Skizze, nicht massstaeblich");   // Text unter der Zeichnung
+ *   d.clear();                               // vor dem naechsten Rechenlauf
+ *
+ * ziel: id einer Flaeche des Shortcodes [djs-draw] oder ein Element (z. B. die Ergebniskarte -
+ * die Flaeche haengt sich dann dort an).
+ *
+ * Optionen von create: width, height (Ausdehnung des Motivs, Pflicht), x, y (Ursprung, sonst 0),
+ * maxWidth, maxHeight (Obergrenzen der Zeichnung in px), yUp (y waechst nach oben), title
+ * (aria-label), save: false (ohne "Als Bild speichern").
+ *
+ * Farben nur als Namen: primary, secondary, success, warning, error, ink (Textfarbe), muted,
+ * surface. level 1-4 = Deckkraft einer Flaeche (4 = deckend). Schrift: size "s", "m", "l".
+ * Raender fuer Masse und Texte ausserhalb des Motivs reserviert die Flaeche selbst.
+ *
+ * Schutz: Ein Befehl mit einem nicht endlichen Wert wird ausgelassen. Ohne gueltige Ausdehnung
+ * bleibt die Flaeche leer und versteckt. Nach 2.000 Befehlen werden weitere ausgelassen, dann
+ * ist d.full === true. Fehler der Zeichenflaeche halten den Rechner nie an.
+ *
+ * Ohne eigenes Skript: <div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,6,2.4,
+ * {"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div> - zeichnet bei Aenderung neu.
+ */
+(function () {
+    "use strict";
+
+    if (window.djsDraw) {
+        return;
+    }
+    var doc = document;
+    var root = doc.documentElement;
+    var NS = "http://www.w3.org/2000/svg";
+
+    var LIMIT = 2000; // Befehle je Zeichnung
+    var PAD = 6; // freier Rand um die Zeichnung (px)
+    var DIM_GAP = 14; // Abstand der ersten Masslinie vom gemessenen Punkt (px)
+    var SIZES = { s: [11, 10], m: [13, 11], l: [15, 13] }; // [normal, schmaler Bildschirm]
+    var LEVELS = { 1: 0.12, 2: 0.25, 3: 0.45, 4: 1 };
+    var COLORS = {
+        primary: "var(--color-primary, var(--link-color, #257de0))",
+        secondary: "var(--color-secondary, #f47230)",
+        success: "var(--color-success, #008a17)",
+        warning: "var(--color-warning, #f2a600)",
+        error: "var(--color-error, #ec4647)",
+        surface: "var(--color-base-100, Canvas)",
+    };
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note"];
+    var german = /^de/i.test(root.lang || "");
+    var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
+
+    var states = []; // alle Zeichenflaechen der Seite
+    var byPlot = new WeakMap();
+    var palette = null; // aufgeloeste Farben, bis zum naechsten Wechsel hell/dunkel
+    var printing = false;
+
+    /* ---- Helfer ---------------------------------------------------------------- */
+    function finite(value) {
+        if (typeof value === "string" && value.trim() !== "") value = Number(value);
+        return typeof value === "number" && isFinite(value) ? value : null;
+    }
+
+    function clamp(value, min, max, fallback) {
+        value = finite(value);
+        return value === null ? fallback : Math.min(max, Math.max(min, value));
+    }
+
+    function round(value) {
+        return Math.round(value * 10) / 10;
+    }
+
+    /** CSS-Farbe (auch var()) -> der Wert, den der Browser daraus macht */
+    function resolve(expression) {
+        var el = doc.createElement("span");
+        el.style.display = "none";
+        el.style.color = expression;
+        (doc.body || root).appendChild(el);
+        var color = getComputedStyle(el).color;
+        el.remove();
+        return color;
+    }
+
+    function colors() {
+        if (!palette) {
+            palette = {};
+            Object.keys(COLORS).forEach(function (name) {
+                palette[name] = resolve(COLORS[name]);
+            });
+        }
+        return palette;
+    }
+
+    var ruler = null;
+    var widths = {};
+    function measure(text, size, family, bold) {
+        var font = (bold ? "600 " : "") + size + "px " + family;
+        var key = font + "|" + text;
+        if (widths[key] === undefined) {
+            if (!ruler) ruler = doc.createElement("canvas").getContext("2d");
+            ruler.font = font;
+            widths[key] = ruler.measureText(text).width;
+        }
+        return widths[key];
+    }
+
+    /* ---- Befehle: jeder zeichnet (ctx.el) und meldet seinen Platzbedarf (ctx.box) ----
+     * Koordinaten hier in Pixeln, Ursprung = linke obere Ecke des Motivs. */
+    function stroke(ctx, o, fallback) {
+        var name = o.stroke === undefined ? fallback : o.stroke;
+        if (!name || name === "none") return { stroke: "none" };
+        var c = ctx.color(name);
+        var attrs = { stroke: c.c, "stroke-width": clamp(o.width, 0.25, 8, 1.25), "stroke-linejoin": "round" };
+        if (c.o < 1) attrs["stroke-opacity"] = c.o;
+        if (o.dash) attrs["stroke-dasharray"] = o.dash === true ? "5 4" : String(o.dash).replace(/[^\d., ]/g, "");
+        else attrs["stroke-linecap"] = "round";
+        return attrs;
+    }
+
+    function fill(ctx, o) {
+        if (!o.fill || o.fill === "none") return { fill: "none" };
+        var c = ctx.color(o.fill);
+        var attrs = { fill: c.c };
+        var opacity = (LEVELS[o.level] || LEVELS[2]) * c.o;
+        if (opacity < 1) attrs["fill-opacity"] = opacity;
+        return attrs;
+    }
+
+    function merge() {
+        var out = {};
+        for (var i = 0; i < arguments.length; i++) {
+            var part = arguments[i];
+            for (var key in part) out[key] = part[key];
+        }
+        return out;
+    }
+
+    function label(ctx, x, y, text, o) {
+        // x, y in Pixeln. valign: wo der Punkt am Text sitzt (middle, top = Text darunter, bottom)
+        var size = ctx.size(o.size);
+        var width = measure(text, size, ctx.family, o.bold);
+        var anchor = o.anchor === "middle" || o.anchor === "end" ? o.anchor : "start";
+        var base = o.valign === "top" ? size * 0.8 : o.valign === "bottom" ? -size * 0.25 : size * 0.35;
+        var left = anchor === "middle" ? -width / 2 : anchor === "end" ? -width : 0;
+        var turn = clamp(o.rotate, -360, 360, 0);
+        var c = ctx.color(o.fill === undefined ? "ink" : o.fill);
+        var attrs = { x: round(x), y: round(y + base), "text-anchor": anchor, fill: c.c, style: "font-size:" + size + "px" + (o.bold ? ";font-weight:600" : "") };
+        if (c.o < 1) attrs["fill-opacity"] = c.o;
+        if (turn) attrs.transform = "rotate(" + round(-turn) + " " + round(x) + " " + round(y) + ")";
+        ctx.el("text", attrs, text);
+        // Platzbedarf: die vier Ecken des (gedrehten) Textkastens
+        var rad = (-turn * Math.PI) / 180;
+        var cos = Math.cos(rad);
+        var sin = Math.sin(rad);
+        [
+            [left, base - size * 0.8],
+            [left + width, base - size * 0.8],
+            [left, base + size * 0.25],
+            [left + width, base + size * 0.25],
+        ].forEach(function (corner) {
+            var px = x + corner[0] * cos - corner[1] * sin;
+            var py = y + corner[0] * sin + corner[1] * cos;
+            ctx.box(px, py, px, py);
+        });
+    }
+
+    var DRAW = {
+        rect: function (ctx, n, o) {
+            var x0 = Math.min(ctx.X(n[0]), ctx.X(n[0] + n[2]));
+            var y0 = Math.min(ctx.Y(n[1]), ctx.Y(n[1] + n[3]));
+            var w = Math.abs(n[2]) * ctx.s;
+            var h = Math.abs(n[3]) * ctx.s;
+            ctx.el("rect", merge({ x: round(x0), y: round(y0), width: round(w), height: round(h), rx: clamp(o.rx, 0, 40, 0) || null }, fill(ctx, o), stroke(ctx, o, "ink")));
+            ctx.box(x0, y0, x0 + w, y0 + h);
+        },
+        line: function (ctx, n, o) {
+            var x1 = ctx.X(n[0]), y1 = ctx.Y(n[1]), x2 = ctx.X(n[2]), y2 = ctx.Y(n[3]);
+            ctx.el("line", merge({ x1: round(x1), y1: round(y1), x2: round(x2), y2: round(y2) }, stroke(ctx, o, "ink")));
+            ctx.box(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
+        },
+        poly: function (ctx, n, o) {
+            var points = [];
+            for (var i = 0; i < n.length; i += 2) {
+                var x = ctx.X(n[i]), y = ctx.Y(n[i + 1]);
+                points.push(round(x) + "," + round(y));
+                ctx.box(x, y, x, y);
+            }
+            ctx.el(o.closed ? "polygon" : "polyline", merge({ points: points.join(" ") }, o.closed ? fill(ctx, o) : { fill: "none" }, stroke(ctx, o, "ink")));
+        },
+        circle: function (ctx, n, o) {
+            var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+            var r = o.px ? Math.min(60, Math.abs(n[2])) : Math.abs(n[2]) * ctx.s;
+            ctx.el("circle", merge({ cx: round(cx), cy: round(cy), r: round(r) }, fill(ctx, o), stroke(ctx, o, "ink")));
+            ctx.box(cx - r, cy - r, cx + r, cy + r);
+        },
+        arc: function (ctx, n, o) {
+            var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+            var r = Math.abs(n[2]) * ctx.s;
+            var from = (n[3] * Math.PI) / 180;
+            var span = Math.max(-360, Math.min(360, n[4] - n[3]));
+            // als Linienzug: ohne Sonderfaelle fuer Vollkreis und Drehsinn
+            var steps = Math.max(2, Math.ceil(Math.abs(span) / 6));
+            var points = [];
+            for (var i = 0; i <= steps; i++) {
+                var a = from + (((span * i) / steps) * Math.PI) / 180;
+                var x = cx + r * Math.cos(a), y = cy - r * Math.sin(a);
+                points.push(round(x) + "," + round(y));
+                ctx.box(x, y, x, y);
+            }
+            ctx.el("polyline", merge({ points: points.join(" "), fill: "none" }, stroke(ctx, o, "ink")));
+        },
+        text: function (ctx, n, o, text) {
+            label(ctx, ctx.X(n[0]) + clamp(o.dx, -200, 200, 0), ctx.Y(n[1]) + clamp(o.dy, -200, 200, 0), text, o);
+        },
+        dimH: function (ctx, n, o, text) {
+            var a = ctx.X(n[0]), b = ctx.X(n[1]), y0 = ctx.Y(n[2]);
+            var dir = o.side === "above" ? -1 : 1;
+            var size = ctx.size(o.size);
+            var y = y0 + dir * (DIM_GAP + clamp(o.offset, 0, 8, 0) * (size + 15));
+            var ink = ctx.color("ink").c;
+            // Masshilfslinien vom gemessenen Punkt zur Masslinie, dann die Masslinie mit Endstrichen
+            [a, b].forEach(function (x) {
+                ctx.el("line", { x1: round(x), y1: round(y0 + dir * 3), x2: round(x), y2: round(y + dir * 4), stroke: ink, "stroke-width": 0.75, "stroke-opacity": 0.5 });
+                ctx.el("line", { x1: round(x), y1: round(y - 4), x2: round(x), y2: round(y + 4), stroke: ink, "stroke-width": 1 });
+            });
+            ctx.el("line", { x1: round(a), y1: round(y), x2: round(b), y2: round(y), stroke: ink, "stroke-width": 1 });
+            ctx.box(Math.min(a, b), Math.min(y0, y - 4), Math.max(a, b), Math.max(y0, y + 4));
+            label(ctx, (a + b) / 2, y + dir * 5, text, { anchor: "middle", valign: dir > 0 ? "top" : "bottom", size: o.size });
+        },
+        dimV: function (ctx, n, o, text) {
+            var x0 = ctx.X(n[0]), a = ctx.Y(n[1]), b = ctx.Y(n[2]);
+            var dir = o.side === "right" ? 1 : -1;
+            var size = ctx.size(o.size);
+            var x = x0 + dir * (DIM_GAP + clamp(o.offset, 0, 8, 0) * (size + 15));
+            var ink = ctx.color("ink").c;
+            [a, b].forEach(function (y) {
+                ctx.el("line", { x1: round(x0 + dir * 3), y1: round(y), x2: round(x + dir * 4), y2: round(y), stroke: ink, "stroke-width": 0.75, "stroke-opacity": 0.5 });
+                ctx.el("line", { x1: round(x - 4), y1: round(y), x2: round(x + 4), y2: round(y), stroke: ink, "stroke-width": 1 });
+            });
+            ctx.el("line", { x1: round(x), y1: round(a), x2: round(x), y2: round(b), stroke: ink, "stroke-width": 1 });
+            ctx.box(Math.min(x0, x - 4), Math.min(a, b), Math.max(x0, x + 4), Math.max(a, b));
+            // Schrift laeuft von unten nach oben und steht ausserhalb der Masslinie
+            label(ctx, x + dir * 5, (a + b) / 2, text, { anchor: "middle", valign: dir > 0 ? "top" : "bottom", rotate: 90, size: o.size });
+        },
+    };
+
+    /* ---- Zeichnen ---------------------------------------------------------------- */
+    function context(st, scale, ink, emit, bounds) {
+        var o = st.opts;
+        var narrow = window.innerWidth < 600;
+        var pal = colors();
+        return {
+            s: scale,
+            family: st.family,
+            X: function (x) {
+                return (x - o.x) * scale;
+            },
+            Y: function (y) {
+                return (o.yUp ? o.y + o.height - y : y - o.y) * scale;
+            },
+            size: function (name) {
+                return (SIZES[name] || SIZES.m)[narrow ? 1 : 0];
+            },
+            color: function (name) {
+                if (name === "muted") return { c: ink, o: 0.55 };
+                if (name === "surface" && printing) return { c: "#fff", o: 1 };
+                return { c: pal[name] || ink, o: 1 };
+            },
+            el: emit,
+            box: function (x0, y0, x1, y1) {
+                if (x0 < bounds[0]) bounds[0] = x0;
+                if (y0 < bounds[1]) bounds[1] = y0;
+                if (x1 > bounds[2]) bounds[2] = x1;
+                if (y1 > bounds[3]) bounds[3] = y1;
+            },
+        };
+    }
+
+    function run(st, ctx) {
+        st.items.forEach(function (item) {
+            try {
+                DRAW[item[0]](ctx, item[1], item[2], item[3]);
+            } catch (e) {
+                /* ein einzelner Befehl darf die Zeichnung nicht anhalten */
+            }
+        });
+    }
+
+    function nothing() {}
+
+    function render(st) {
+        st.raf = 0;
+        var plot = st.plot;
+        if (!plot.isConnected) return;
+        st.seen = true;
+        var visible = st.ok && st.items.length > 0;
+        st.holder.hidden = !visible && !st.notes.length;
+        notes(st);
+        if (st.tools) st.tools.hidden = !visible;
+        if (!visible) {
+            plot.textContent = "";
+            st.svg = null;
+            return;
+        }
+        var avail = plot.clientWidth;
+        if (!avail) return; // noch nicht sichtbar - der ResizeObserver meldet sich
+        st.width = avail;
+        var o = st.opts;
+        var style = getComputedStyle(plot);
+        st.family = style.fontFamily;
+        var ink = printing ? "#111" : style.color;
+        var maxW = Math.min(avail, o.maxWidth);
+        var maxH = o.maxHeight;
+
+        // Massstab: Motiv plus die Raender, die Masse und Texte in Pixeln brauchen. Die Raender
+        // haengen (ueber die Lage der Texte) leicht vom Massstab ab - ein paar Durchgaenge genuegen.
+        var least = 8 / Math.max(o.width, o.height);
+        var scale = Math.max(least, Math.min(maxW / o.width, maxH / o.height));
+        var bounds;
+        for (var pass = 0; pass < 5; pass++) {
+            bounds = [0, 0, o.width * scale, o.height * scale];
+            run(st, context(st, scale, ink, nothing, bounds));
+            var needW = bounds[2] - bounds[0] - o.width * scale + 2 * PAD;
+            var needH = bounds[3] - bounds[1] - o.height * scale + 2 * PAD;
+            var next = Math.max(least, Math.min((maxW - needW) / o.width, (maxH - needH) / o.height));
+            if (Math.abs(next - scale) <= scale * 0.002) break;
+            scale = next;
+        }
+        bounds = [0, 0, o.width * scale, o.height * scale];
+        run(st, context(st, scale, ink, nothing, bounds));
+        var width = Math.ceil(bounds[2] - bounds[0] + 2 * PAD);
+        var height = Math.ceil(bounds[3] - bounds[1] + 2 * PAD);
+
+        var svg = doc.createElementNS(NS, "svg");
+        svg.setAttribute("class", "djs-draw__svg");
+        svg.setAttribute("width", width);
+        svg.setAttribute("height", height);
+        svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+        svg.setAttribute("role", "img");
+        if (o.title) svg.setAttribute("aria-label", o.title);
+        else svg.setAttribute("aria-hidden", "true");
+        svg.style.fontFamily = st.family;
+        var group = doc.createElementNS(NS, "g");
+        group.setAttribute("transform", "translate(" + round(PAD - bounds[0]) + " " + round(PAD - bounds[1]) + ")");
+        svg.appendChild(group);
+        run(
+            st,
+            context(
+                st,
+                scale,
+                ink,
+                function (tag, attrs, text) {
+                    var el = doc.createElementNS(NS, tag);
+                    for (var key in attrs) {
+                        if (attrs[key] !== null && attrs[key] !== undefined) el.setAttribute(key, attrs[key]);
+                    }
+                    if (text !== undefined) el.textContent = text;
+                    group.appendChild(el);
+                },
+                [0, 0, 0, 0]
+            )
+        );
+        plot.textContent = "";
+        plot.appendChild(svg);
+        st.svg = svg;
+    }
+
+    function notes(st) {
+        if (st.holder === st.plot) return; // blankes Element mit data-djs-draw: kein Platz fuer Hinweise
+        var have = st.holder.querySelectorAll(":scope > .djs-draw__note");
+        if (have.length === st.notes.length) {
+            for (var i = 0; i < have.length; i++) have[i].textContent = st.notes[i];
+            return;
+        }
+        have.forEach(function (el) {
+            el.remove();
+        });
+        st.notes.forEach(function (text) {
+            var p = doc.createElement("p");
+            p.className = "djs-draw__note";
+            p.textContent = text;
+            st.holder.insertBefore(p, st.tools || null);
+        });
+    }
+
+    function schedule(st) {
+        if (st.raf) return;
+        st.raf = window.requestAnimationFrame(function () {
+            try {
+                render(st);
+            } catch (e) {
+                st.raf = 0;
+            }
+        });
+    }
+
+    function redrawAll(now) {
+        states = states.filter(function (st) {
+            return st.plot.isConnected || !st.seen;
+        });
+        states.forEach(function (st) {
+            if (now) {
+                try {
+                    if (st.raf) window.cancelAnimationFrame(st.raf);
+                    render(st);
+                } catch (e) {
+                    st.raf = 0;
+                }
+            } else {
+                schedule(st);
+            }
+        });
+    }
+
+    /* ---- Als Bild speichern ------------------------------------------------------ */
+    function save(st) {
+        if (!st.svg) return;
+        var copy = st.svg.cloneNode(true);
+        copy.setAttribute("xmlns", NS);
+        var width = Number(copy.getAttribute("width"));
+        var height = Number(copy.getAttribute("height"));
+        var image = new Image();
+        image.onload = function () {
+            try {
+                var canvas = doc.createElement("canvas");
+                var ratio = 2;
+                canvas.width = width * ratio;
+                canvas.height = height * ratio;
+                var g = canvas.getContext("2d");
+                g.fillStyle = "#fff";
+                g.fillRect(0, 0, canvas.width, canvas.height);
+                g.fillStyle = colors().surface;
+                g.fillRect(0, 0, canvas.width, canvas.height);
+                g.drawImage(image, 0, 0, canvas.width, canvas.height);
+                canvas.toBlob(function (blob) {
+                    if (!blob) return;
+                    var link = doc.createElement("a");
+                    link.href = URL.createObjectURL(blob);
+                    link.download = (String(st.opts.title || "skizze").replace(/[^\wÀ-ɏ-]+/g, "-").replace(/^-+|-+$/g, "") || "skizze") + ".png";
+                    doc.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    window.setTimeout(function () {
+                        URL.revokeObjectURL(link.href);
+                    }, 2000);
+                }, "image/png");
+            } catch (e) {
+                /* Speichern ist Zugabe */
+            }
+        };
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    }
+
+    /* ---- Schnittstelle ----------------------------------------------------------- */
+    var observer =
+        typeof ResizeObserver === "function"
+            ? new ResizeObserver(function (entries) {
+                  entries.forEach(function (entry) {
+                      var st = byPlot.get(entry.target);
+                      if (st && Math.abs(entry.contentRect.width - st.width) > 0.5) schedule(st);
+                  });
+              })
+            : null;
+
+    function locate(target) {
+        var el = typeof target === "string" ? doc.getElementById(target.replace(/^#/, "")) : target;
+        if (!el || el.nodeType !== 1) return null;
+        var holder, plot;
+        if (el.classList.contains("djs-draw")) {
+            holder = el;
+            plot = el.querySelector(".djs-draw__plot");
+            if (!plot) {
+                plot = doc.createElement("div");
+                plot.className = "djs-draw__plot";
+                el.appendChild(plot);
+            }
+        } else if (el.classList.contains("djs-draw__plot") || el.hasAttribute("data-djs-draw")) {
+            plot = el;
+            plot.classList.add("djs-draw__plot");
+            holder = el.closest(".djs-draw") || el;
+        } else {
+            // beliebiges Element (Ergebniskarte): die Flaeche haengt sich dort an
+            holder = doc.createElement("div");
+            holder.className = "djs-draw djs-draw--inline";
+            plot = doc.createElement("div");
+            plot.className = "djs-draw__plot";
+            holder.appendChild(plot);
+            el.appendChild(holder);
+        }
+        return { holder: holder, plot: plot };
+    }
+
+    function options(input, holder) {
+        input = input || {};
+        var width = finite(input.width);
+        var height = finite(input.height);
+        var caption = holder.querySelector(":scope > .djs-draw__title");
+        return {
+            ok: width !== null && height !== null && width > 0 && height > 0,
+            width: width,
+            height: height,
+            x: finite(input.x) || 0,
+            y: finite(input.y) || 0,
+            maxWidth: clamp(input.maxWidth, 80, 2400, 640),
+            maxHeight: clamp(input.maxHeight, 40, 2400, 420),
+            yUp: !!input.yUp,
+            title: String(input.title || (caption ? caption.textContent : "") || "").slice(0, 200),
+            save: input.save !== false && holder.getAttribute("data-save") !== "false",
+        };
+    }
+
+    function dead() {
+        var d = { full: false };
+        COMMANDS.concat(["clear", "render"]).forEach(function (name) {
+            d[name] = function () {
+                return d;
+            };
+        });
+        return d;
+    }
+
+    function create(target, input) {
+        try {
+            var place = locate(target);
+            if (!place) return dead();
+            var st = byPlot.get(place.plot);
+            if (!st) {
+                st = { plot: place.plot, holder: place.holder, items: [], notes: [], width: 0, raf: 0, seen: false, svg: null, tools: null, family: "sans-serif" };
+                byPlot.set(place.plot, st);
+                states.push(st);
+                if (observer) observer.observe(place.plot);
+            }
+            st.opts = options(input, st.holder);
+            st.ok = st.opts.ok;
+            st.items = [];
+            st.notes = [];
+            if (st.opts.save && !st.tools && st.holder !== st.plot) {
+                var tools = doc.createElement("div");
+                tools.className = "djs-draw__tools";
+                tools.hidden = true;
+                var button = doc.createElement("button");
+                button.type = "button";
+                button.className = "djs-draw__save";
+                button.textContent = LABEL_SAVE;
+                button.addEventListener("click", function () {
+                    save(st);
+                });
+                tools.appendChild(button);
+                st.holder.appendChild(tools);
+                st.tools = tools;
+            } else if (!st.opts.save && st.tools) {
+                st.tools.remove();
+                st.tools = null;
+            }
+            schedule(st);
+            return api(st);
+        } catch (e) {
+            return dead();
+        }
+    }
+
+    function api(st) {
+        var d = { full: false };
+        // numbers: Stellen der Zahlen unter den Argumenten; danach folgen (Text,) Optionen
+        function command(name, count, hasText) {
+            d[name] = function () {
+                try {
+                    if (!st.ok) return d;
+                    var nums = [];
+                    for (var i = 0; i < count; i++) {
+                        var value = finite(arguments[i]);
+                        if (value === null) return d;
+                        nums.push(value);
+                    }
+                    var text = hasText ? String(arguments[count] == null ? "" : arguments[count]).slice(0, 200) : undefined;
+                    var opts = arguments[count + (hasText ? 1 : 0)];
+                    push(name, nums, opts, text);
+                } catch (e) {
+                    /* Fehler der Zeichenflaeche halten den Rechner nie an */
+                }
+                return d;
+            };
+        }
+        function push(name, nums, opts, text) {
+            if (st.items.length >= LIMIT) {
+                d.full = true;
+                return;
+            }
+            st.items.push([name, nums, opts && typeof opts === "object" ? opts : {}, text]);
+            schedule(st);
+        }
+        command("rect", 4);
+        command("line", 4);
+        command("circle", 3);
+        command("arc", 5);
+        command("text", 2, true);
+        command("dimH", 3, true);
+        command("dimV", 3, true);
+        d.poly = function (points, opts) {
+            try {
+                if (!st.ok || !Array.isArray(points) || points.length < 2 || points.length > 5000) return d;
+                var nums = [];
+                for (var i = 0; i < points.length; i++) {
+                    var x = finite(points[i] && points[i][0]);
+                    var y = finite(points[i] && points[i][1]);
+                    if (x === null || y === null) return d;
+                    nums.push(x, y);
+                }
+                push("poly", nums, opts);
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
+        d.note = function (text) {
+            try {
+                if (st.notes.length < 5 && text != null && text !== "") {
+                    st.notes.push(String(text).slice(0, 400));
+                    schedule(st);
+                }
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
+        d.clear = function () {
+            st.items = [];
+            st.notes = [];
+            d.full = false;
+            schedule(st);
+            return d;
+        };
+        /** sofort zeichnen (sonst im naechsten Bild) */
+        d.render = function () {
+            try {
+                if (st.raf) window.cancelAnimationFrame(st.raf);
+                render(st);
+            } catch (e) {
+                st.raf = 0;
+            }
+            return d;
+        };
+        return d;
+    }
+
+    /* ---- Zeichnungen aus einem Datenattribut ------------------------------------- */
+    function fromData(el) {
+        var raw = el.getAttribute("data-djs-draw") || "";
+        if (!raw || /\{\{/.test(raw)) return; // AngularJS hat die Platzhalter noch nicht ersetzt
+        var config;
+        try {
+            config = JSON.parse(raw);
+        } catch (e) {
+            return;
+        }
+        if (!config || typeof config !== "object") return;
+        var d = create(el, config);
+        (Array.isArray(config.items) ? config.items : []).forEach(function (item) {
+            if (Array.isArray(item) && COMMANDS.indexOf(item[0]) >= 0) d[item[0]].apply(d, item.slice(1));
+        });
+    }
+
+    function init(scope) {
+        (scope || doc).querySelectorAll("[data-djs-draw]").forEach(function (el) {
+            if (el._djsDrawWatched) return;
+            el._djsDrawWatched = true;
+            var timer = 0;
+            new MutationObserver(function () {
+                window.clearTimeout(timer);
+                timer = window.setTimeout(function () {
+                    fromData(el);
+                }, 40);
+            }).observe(el, { attributes: true, attributeFilter: ["data-djs-draw"] });
+            fromData(el);
+        });
+    }
+
+    /* ---- neu zeichnen: hell/dunkel, Drucken, Fenster ----------------------------- */
+    var themeTimer = 0;
+    function themeChanged() {
+        window.clearTimeout(themeTimer);
+        themeTimer = window.setTimeout(function () {
+            palette = null;
+            redrawAll(false);
+        }, 60);
+    }
+    new MutationObserver(themeChanged).observe(root, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+    if (window.matchMedia) {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", themeChanged);
+    }
+    window.addEventListener("beforeprint", function () {
+        printing = true;
+        redrawAll(true);
+    });
+    window.addEventListener("afterprint", function () {
+        printing = false;
+        redrawAll(true);
+    });
+    if (!observer) {
+        window.addEventListener("resize", function () {
+            redrawAll(false);
+        });
+    }
+
+    window.djsDraw = {
+        create: create,
+        refresh: function (el) {
+            if (el && el.hasAttribute && el.hasAttribute("data-djs-draw")) fromData(el);
+            else init();
+        },
+    };
+
+    if (doc.readyState === "loading") {
+        doc.addEventListener("DOMContentLoaded", function () {
+            init();
+        });
+    } else {
+        init();
+    }
+})();
