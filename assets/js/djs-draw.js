@@ -53,6 +53,23 @@
  *   d.node(2, 0);                              // Verbindungspunkt
  *   d.terminal(0, 0, { name: "+", side: "left" });   // offener Anschluss
  *   d.ground(2, 3);                            // Masse
+ *       weitere Arten fuer part: led, zener, ecap, fuse, crystal, varres, pushbutton, vsource,
+ *       isource, voltmeter, ammeter, motor, generator
+ *
+ * Bausteine mit mehreren Anschluessen geben die Lage ihrer Anschluesse zurueck (zum Verdrahten):
+ *   var ic = d.ic(x, y, { name: "NE555", left: ["GND", "TRIG"], right: [["VCC", 8], "DIS"],
+ *                         top: [], bottom: [], width: 4 });
+ *       x, y = linke Kante, Hoehe des ersten Anschlusses. Eintrag: "Name" oder ["Name", Nummer],
+ *       null = Luecke. Rueckgabe: { pins: { GND: [x, y], ... }, left: [...], right: [...], ... }
+ *   var op = d.opamp(x, y, { name: "IC1", swap: false, supply: false, flip: false });
+ *       -> { inv, non, out, vp, vn }
+ *   var t = d.transistor(x, y, { type: "npn" | "pnp" | "nmos" | "pmos", swap: false, flip: false });
+ *       -> { b, c, e } bzw. { g, d, s }
+ *   var g = d.gate(x, y, { type: "and" | "or" | "nand" | "nor" | "xor" | "xnor" | "not" | "buffer",
+ *                          inputs: 2, style: "iec" | "ansi" });   -> { in: [...], out }
+ *   var tr = d.transformer(x, y, { name: "T1" });   -> { p1, p2, s1, s2 }
+ *   var p = d.pot(x1, y1, x2, y2, { name: "P1", value: "10 k" });   -> { a, b, w }
+ *   d.wire([ic.pins.OUT, [8, 2], t.b]);
  *
  * Ohne eigenes Skript: <div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,6,2.4,
  * {"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div> - zeichnet bei Aenderung neu.
@@ -80,7 +97,8 @@
         error: "var(--color-error, #ec4647)",
         surface: "var(--color-base-100, Canvas)",
     };
-    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground"];
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot"];
+    var MULTI = { ic: 2, opamp: 2, transistor: 2, gate: 2, transformer: 2, pot: 4 }; // Zahl der Koordinaten
     var german = /^de/i.test(root.lang || "");
     var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
 
@@ -366,6 +384,81 @@
                 t.circle(14, 0, 2, false);
             },
         },
+        led: {
+            half: 8, neg: 19, pos: 8,
+            draw: function (t) {
+                t.poly([[-8, -8], [-8, 8], [8, 0]], true);
+                t.line(8, -8, 8, 8);
+                t.arrow(-3, -11, 3, -18);
+                t.arrow(4, -11, 10, -18);
+            },
+        },
+        zener: {
+            half: 8, neg: 8, pos: 8,
+            draw: function (t) {
+                t.poly([[-8, -8], [-8, 8], [8, 0]], true);
+                t.poly([[11, -8], [8, -8], [8, 8], [5, 8]], false);
+            },
+        },
+        ecap: {
+            half: 5, neg: 11, pos: 11,
+            draw: function (t) {
+                // gepolter Kondensator: hohle Platte = Plus
+                t.poly([[-5, -11], [-1, -11], [-1, 11], [-5, 11]], true);
+                t.line(4, -11, 4, 11, 2.5);
+                t.text(-12, -9, "+");
+            },
+        },
+        fuse: {
+            half: 16, neg: 5.5, pos: 5.5,
+            draw: function (t) {
+                t.poly([[-16, -5.5], [16, -5.5], [16, 5.5], [-16, 5.5]], true);
+                t.line(-16, 0, 16, 0);
+            },
+        },
+        crystal: {
+            half: 9, neg: 11, pos: 11,
+            draw: function (t) {
+                t.line(-9, -9, -9, 9, 2);
+                t.line(9, -9, 9, 9, 2);
+                t.poly([[-4.5, -11], [4.5, -11], [4.5, 11], [-4.5, 11]], true);
+            },
+        },
+        varres: {
+            half: 18, neg: 13, pos: 13,
+            draw: function (t) {
+                t.poly([[-18, -6.5], [18, -6.5], [18, 6.5], [-18, 6.5]], true);
+                t.arrow(-13, 12, 13, -12);
+            },
+        },
+        pushbutton: {
+            half: 14, neg: 14, pos: 3,
+            draw: function (t) {
+                t.circle(-14, 0, 2, false);
+                t.circle(14, 0, 2, false);
+                t.line(-13, -7, 13, -7);
+                t.line(0, -7, 0, -14);
+            },
+        },
+        vsource: {
+            half: 13, neg: 13, pos: 13,
+            draw: function (t) {
+                t.circle(0, 0, 13, false);
+                t.text(-6, 0, "+");
+                t.text(6, 0, "\u2212");
+            },
+        },
+        isource: {
+            half: 13, neg: 13, pos: 13,
+            draw: function (t) {
+                t.circle(0, 0, 13, false);
+                t.arrow(-8, 0, 8, 0);
+            },
+        },
+        voltmeter: { half: 13, neg: 13, pos: 13, letter: "V" },
+        ammeter: { half: 13, neg: 13, pos: 13, letter: "A" },
+        motor: { half: 13, neg: 13, pos: 13, letter: "M" },
+        generator: { half: 13, neg: 13, pos: 13, letter: "G" },
         speaker: {
             half: 9, neg: 4, pos: 16,
             draw: function (t) {
@@ -375,11 +468,13 @@
         },
     };
 
+    var ALIAS = { inductor: "coil", r: "resistor", l: "coil", c: "capacitor", cell: "battery", ac: "source", button: "pushbutton", potentiometer: "varres" };
+
     DRAW.part = function (ctx, n, o, type) {
         var x1 = ctx.X(n[0]), y1 = ctx.Y(n[1]), x2 = ctx.X(n[2]), y2 = ctx.Y(n[3]);
         var length = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
         if (length < 1) return;
-        var spec = PARTS[type] || PARTS.resistor;
+        var spec = PARTS[ALIAS[type] || type] || PARTS.resistor;
         var ux = (x2 - x1) / length, uy = (y2 - y1) / length;
         var horizontal = Math.abs(ux) >= Math.abs(uy);
         var vx = -uy, vy = ux;
@@ -417,13 +512,30 @@
                 ctx.box(p[0] - r * k, p[1] - r * k, p[0] + r * k, p[1] + r * k);
                 ctx.el("circle", merge({ cx: round(p[0]), cy: round(p[1]), r: round(r * k), fill: "none" }, pen));
             },
+            // Zeichen im Symbol: steht immer aufrecht
+            text: function (a, b, sign) {
+                var p = at(a, b);
+                label(ctx, p[0], p[1], sign, { size: "s", anchor: "middle", fill: o.stroke });
+            },
+            arrow: function (a1, b1, a2, b2) {
+                var p = at(a1, b1), q = at(a2, b2);
+                seen(p);
+                seen(q);
+                ctx.el("line", merge({ x1: round(p[0]), y1: round(p[1]), x2: round(q[0]), y2: round(q[1]) }, pen, { "stroke-width": 1 }));
+                pxArrow(ctx, q[0], q[1], q[0] - p[0], q[1] - p[1], 6 * k, pen);
+            },
         };
         // Zuleitungen bis an das Symbol
         var a = at(-spec.half, 0), b = at(spec.half, 0);
         ctx.el("line", merge({ x1: round(x1), y1: round(y1), x2: round(a[0]), y2: round(a[1]) }, pen));
         ctx.el("line", merge({ x1: round(b[0]), y1: round(b[1]), x2: round(x2), y2: round(y2) }, pen));
         ctx.box(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
-        spec.draw(tools, horizontal);
+        if (spec.letter) {
+            tools.circle(0, 0, 13);
+            tools.text(0, 0, spec.letter);
+        } else {
+            spec.draw(tools, horizontal);
+        }
 
         // Beschriftung: Name und Wert neben dem Symbol
         var name = o.name == null ? "" : String(o.name).slice(0, 60);
@@ -485,6 +597,340 @@
         ctx.box(x - 8, y, x + 8, y + 17);
     };
 
+    /* ---- Bausteine mit mehreren Anschluessen ------------------------------------------
+     * Die Anschluesse liegen auf dem Raster. PINS rechnet ihre Lage (Modell-Koordinaten) - das
+     * bekommt der Rechner zurueck, um Leitungen anzuschliessen; DRAW zeichnet dazu das Symbol.
+     * dn: +1, wenn y nach unten waechst (ueblich), -1 bei yUp. */
+    function names(listing) {
+        return (Array.isArray(listing) ? listing : []).slice(0, 40).map(function (entry) {
+            var parts = Array.isArray(entry) ? entry : [entry];
+            return { label: parts[0] == null ? "" : String(parts[0]).slice(0, 30), number: parts[1] == null ? "" : String(parts[1]).slice(0, 6), used: parts[0] != null && parts[0] !== false };
+        });
+    }
+
+    function gateInputs(o) {
+        var type = String(o.type || "and").toLowerCase();
+        return type === "not" || type === "buffer" ? 1 : Math.round(clamp(o.inputs, 2, 4, 2));
+    }
+
+    var PINS = {
+        ic: function (x, y, o, dn) {
+            var left = names(o.left), right = names(o.right), top = names(o.top), bottom = names(o.bottom);
+            var rows = Math.max(1, left.length, right.length);
+            var width = Math.max(clamp(o.width, 1, 40, left.length && right.length ? 4 : 3), top.length + 1, bottom.length + 1);
+            var out = { left: [], right: [], top: [], bottom: [], pins: {}, width: width, rows: rows };
+            var put = function (side, list, at) {
+                list.forEach(function (pin, i) {
+                    var point = pin.used ? at(i) : null;
+                    out[side].push(point);
+                    if (point && pin.label && !out.pins[pin.label]) out.pins[pin.label] = point;
+                });
+            };
+            put("left", left, function (i) {
+                return [x - 1, y + dn * i];
+            });
+            put("right", right, function (i) {
+                return [x + width + 1, y + dn * i];
+            });
+            put("top", top, function (i) {
+                return [x + 1 + i, y - dn * 2];
+            });
+            put("bottom", bottom, function (i) {
+                return [x + 1 + i, y + dn * (rows + 1)];
+            });
+            return out;
+        },
+        opamp: function (x, y, o, dn) {
+            var sx = o.flip ? -1 : 1;
+            var up = o.swap ? 1 : -1; // swap: der nicht invertierende Eingang liegt oben
+            var out = { inv: [x - sx, y + dn * up * 0.5], non: [x - sx, y - dn * up * 0.5], out: [x + sx, y], vp: [x, y - dn], vn: [x, y + dn] };
+            out.minus = out.inv;
+            out.plus = out.non;
+            return out;
+        },
+        transistor: function (x, y, o, dn) {
+            var sx = o.flip ? -1 : 1;
+            var top = [x, y - dn], bottom = [x, y + dn], control = [x - sx, y];
+            // Emitter bzw. Source liegt unten, mit swap oben
+            var out = { b: control, g: control, c: o.swap ? bottom : top, e: o.swap ? top : bottom };
+            out.d = out.c;
+            out.s = out.e;
+            return out;
+        },
+        gate: function (x, y, o, dn) {
+            var n = gateInputs(o);
+            var sx = o.flip ? -1 : 1;
+            var out = { in: [], out: [x + sx, y] };
+            for (var i = 0; i < n; i++) out.in.push([x - sx, y + dn * (i - (n - 1) / 2) * 0.5]);
+            out.a = out.in[0];
+            out.b = out.in[1];
+            return out;
+        },
+        transformer: function (x, y, o, dn) {
+            return { p1: [x - 1, y - dn], p2: [x - 1, y + dn], s1: [x + 1, y - dn], s2: [x + 1, y + dn] };
+        },
+        pot: function (x1, y1, x2, y2, o, dn) {
+            var horizontal = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+            var cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+            var side = o.flip ? -1 : 1;
+            // Schleifer: bei waagerechtem Widerstand oben, bei senkrechtem rechts (flip: andere Seite)
+            return { a: [x1, y1], b: [x2, y2], w: horizontal ? [cx, cy - dn * side] : [cx + side, cy] };
+        },
+    };
+
+    /* Zeichnen in Pixeln */
+    function pxLine(ctx, x1, y1, x2, y2, pen, width) {
+        ctx.el("line", merge({ x1: round(x1), y1: round(y1), x2: round(x2), y2: round(y2) }, pen, width ? { "stroke-width": width, "stroke-linecap": "butt" } : {}));
+        ctx.box(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2));
+    }
+
+    function pxPoly(ctx, points, closed, pen, solid) {
+        var list = points.map(function (p) {
+            ctx.box(p[0], p[1], p[0], p[1]);
+            return round(p[0]) + "," + round(p[1]);
+        });
+        ctx.el(closed ? "polygon" : "polyline", merge({ points: list.join(" ") }, pen, { fill: solid ? pen.stroke : "none" }));
+    }
+
+    function pxCircle(ctx, x, y, r, pen, fillColor) {
+        ctx.el("circle", merge({ cx: round(x), cy: round(y), r: round(r) }, pen, { fill: fillColor || "none" }));
+        ctx.box(x - r, y - r, x + r, y + r);
+    }
+
+    /** Pfeilspitze: Spitze bei (x, y), Richtung (dx, dy) */
+    function pxArrow(ctx, x, y, dx, dy, size, pen) {
+        var length = Math.sqrt(dx * dx + dy * dy) || 1;
+        dx /= length;
+        dy /= length;
+        pxPoly(ctx, [[x, y], [x - dx * size - dy * size * 0.45, y - dy * size + dx * size * 0.45], [x - dx * size + dy * size * 0.45, y - dy * size - dx * size * 0.45]], true, merge(pen, { "stroke-width": 1 }), true);
+    }
+
+    function penOf(ctx, o) {
+        return stroke(ctx, { stroke: o.stroke, width: clamp(o.width, 0.5, 4, 1.5) }, "ink");
+    }
+
+    /** Punkt aus PINS -> Pixel */
+    function px(ctx, point) {
+        return [ctx.X(point[0]), ctx.Y(point[1])];
+    }
+
+    DRAW.ic = function (ctx, n, o) {
+        var dn = ctx.dn;
+        var g = PINS.ic(n[0], n[1], o, dn);
+        var pen = penOf(ctx, { stroke: o.stroke }); // o.width ist hier die Breite des Bausteins
+        var x0 = ctx.X(n[0]), x1 = ctx.X(n[0] + g.width);
+        var y0 = ctx.Y(n[1] - dn), y1 = ctx.Y(n[1] + dn * g.rows);
+        var top = Math.min(y0, y1), bottom = Math.max(y0, y1);
+        ctx.el("rect", merge({ x: round(x0), y: round(top), width: round(x1 - x0), height: round(bottom - top), rx: 3, fill: "none" }, pen));
+        ctx.box(x0, top, x1, bottom);
+        var soft = { size: "s", fill: "muted" };
+        var sides = { left: names(o.left), right: names(o.right), top: names(o.top), bottom: names(o.bottom) };
+        Object.keys(sides).forEach(function (side) {
+            sides[side].forEach(function (pin, i) {
+                var point = g[side][i];
+                if (!point) return;
+                var p = px(ctx, point);
+                if (side === "left" || side === "right") {
+                    var edge = side === "left" ? x0 : x1;
+                    var dir = side === "left" ? 1 : -1;
+                    pxLine(ctx, p[0], p[1], edge, p[1], pen);
+                    if (pin.label) label(ctx, edge + dir * 5, p[1], pin.label, { size: "s", anchor: side === "left" ? "start" : "end" });
+                    if (pin.number) label(ctx, edge - dir * 4, p[1] - 3, pin.number, merge(soft, { anchor: side === "left" ? "end" : "start", valign: "bottom" }));
+                } else {
+                    var rim = side === "top" ? top : bottom;
+                    var down = rim === top ? 1 : -1;
+                    pxLine(ctx, p[0], p[1], p[0], rim, pen);
+                    if (pin.label) label(ctx, p[0], rim + down * 5, pin.label, { size: "s", anchor: "middle", valign: down > 0 ? "top" : "bottom" });
+                    if (pin.number) label(ctx, p[0] + 4, rim - down * 4, pin.number, merge(soft, { anchor: "start", valign: down > 0 ? "bottom" : "top" }));
+                }
+            });
+        });
+        // Name in der freien Zeile ueber den Anschluessen, Wert in der Zeile darunter
+        if (o.name) label(ctx, (x0 + x1) / 2, top + ctx.s * 0.5, String(o.name).slice(0, 40), { size: o.size || "m", anchor: "middle", bold: true });
+        if (o.value) label(ctx, (x0 + x1) / 2, bottom - ctx.s * 0.5, String(o.value).slice(0, 40), merge(soft, { anchor: "middle" }));
+    };
+
+    DRAW.opamp = function (ctx, n, o) {
+        var g = PINS.opamp(n[0], n[1], o, ctx.dn);
+        var pen = penOf(ctx, o);
+        var sx = o.flip ? -1 : 1;
+        var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+        var back = ctx.X(n[0] - sx * 0.6), tip = ctx.X(n[0] + sx * 0.6);
+        var half = 0.9 * ctx.s;
+        pxPoly(ctx, [[back, cy - half], [back, cy + half], [tip, cy]], true, pen);
+        var inv = px(ctx, g.inv), non = px(ctx, g.non), out = px(ctx, g.out);
+        pxLine(ctx, inv[0], inv[1], back, inv[1], pen);
+        pxLine(ctx, non[0], non[1], back, non[1], pen);
+        pxLine(ctx, tip, cy, out[0], out[1], pen);
+        var dir = back < tip ? 1 : -1;
+        label(ctx, back + dir * 9, inv[1], "−", { size: "m", anchor: "middle" });
+        label(ctx, back + dir * 9, non[1], "+", { size: "m", anchor: "middle" });
+        if (o.supply) {
+            // Versorgung: von der Mitte der schraegen Kanten nach oben und unten
+            var vp = px(ctx, g.vp), vn = px(ctx, g.vn);
+            pxLine(ctx, cx, vp[1], cx, cy + (vp[1] < cy ? -half / 2 : half / 2), pen);
+            pxLine(ctx, cx, vn[1], cx, cy + (vn[1] < cy ? -half / 2 : half / 2), pen);
+        }
+        if (o.name) label(ctx, cx - dir * 4, cy, String(o.name).slice(0, 30), { size: "s", anchor: "middle" });
+        if (o.value) label(ctx, cx, cy + half + 4, String(o.value).slice(0, 40), { size: "s", fill: "muted", anchor: "middle", valign: "top" });
+    };
+
+    DRAW.transistor = function (ctx, n, o) {
+        var g = PINS.transistor(n[0], n[1], o, ctx.dn);
+        var pen = penOf(ctx, o);
+        var type = String(o.type || "npn").toLowerCase();
+        var mos = type === "nmos" || type === "pmos";
+        var inward = type === "pnp" || type === "pmos"; // Pfeil zeigt zum Baustein hin
+        var sx = o.flip ? -1 : 1;
+        var k = Math.min(1, ctx.s / 40);
+        var legX = ctx.X(n[0]); // senkrechte Anschluesse (Kollektor/Emitter) liegen auf dem Raster
+        var cx = legX - sx * 10 * k, cy = ctx.Y(n[1]);
+        var control = px(ctx, g.b), top = [legX, ctx.Y(n[1]) - ctx.s], bottom = [legX, ctx.Y(n[1]) + ctx.s];
+        // welcher Anschluss traegt den Pfeil? Emitter/Source - unten, mit swap oben
+        var arrowDown = !o.swap;
+        pxCircle(ctx, cx + sx * 2 * k, cy, 17 * k, merge(pen, { "stroke-width": 1 }));
+        if (mos) {
+            var gate = cx - sx * 9 * k, channel = cx - sx * 4 * k;
+            pxLine(ctx, control[0], cy, gate, cy, pen);
+            pxLine(ctx, gate, cy - 9 * k, gate, cy + 9 * k, pen);
+            pxLine(ctx, channel, cy - 11 * k, channel, cy + 11 * k, pen, 2.5);
+            [-1, 1].forEach(function (side) {
+                var end = side < 0 ? top : bottom;
+                pxPoly(ctx, [[channel, cy + side * 7 * k], [legX, cy + side * 7 * k], end], false, pen);
+                if ((side > 0) === arrowDown) {
+                    var mid = (channel + legX) / 2;
+                    if (inward) pxArrow(ctx, mid + sx * 3 * k, cy + side * 7 * k, sx, 0, 7 * k, pen);
+                    else pxArrow(ctx, mid - sx * 3 * k, cy + side * 7 * k, -sx, 0, 7 * k, pen);
+                }
+            });
+        } else {
+            var bar = cx - sx * 6 * k;
+            pxLine(ctx, control[0], cy, bar, cy, pen);
+            pxLine(ctx, bar, cy - 10 * k, bar, cy + 10 * k, pen, 2.5);
+            [-1, 1].forEach(function (side) {
+                var end = side < 0 ? top : bottom;
+                var from = [bar, cy + side * 5 * k], knee = [legX, cy + side * 14 * k];
+                pxPoly(ctx, [from, knee, end], false, pen);
+                if ((side > 0) === arrowDown) {
+                    var dx = knee[0] - from[0], dy = knee[1] - from[1];
+                    if (inward) pxArrow(ctx, from[0] + dx * 0.3, from[1] + dy * 0.3, -dx, -dy, 7 * k, pen);
+                    else pxArrow(ctx, from[0] + dx * 0.95, from[1] + dy * 0.95, dx, dy, 7 * k, pen);
+                }
+            });
+        }
+        var both = o.name && o.value;
+        var lx = legX + sx * 8, size = ctx.size("s");
+        if (o.name) label(ctx, lx, cy - (both ? size * 0.62 : 0), String(o.name).slice(0, 30), { size: "s", anchor: sx > 0 ? "start" : "end" });
+        if (o.value) label(ctx, lx, cy + (both ? size * 0.62 : 0), String(o.value).slice(0, 30), { size: "s", fill: "muted", anchor: sx > 0 ? "start" : "end" });
+    };
+
+    var GATE_TEXT = { and: "&", nand: "&", or: "≥1", nor: "≥1", xor: "=1", xnor: "=1", not: "1", buffer: "1" };
+
+    DRAW.gate = function (ctx, n, o) {
+        var g = PINS.gate(n[0], n[1], o, ctx.dn);
+        var pen = penOf(ctx, o);
+        var type = String(o.type || "and").toLowerCase();
+        if (!GATE_TEXT[type]) type = "and";
+        var negated = type === "nand" || type === "nor" || type === "xnor" || type === "not";
+        var kind = type === "nand" ? "and" : type === "nor" ? "or" : type === "xnor" ? "xor" : type;
+        var sx = o.flip ? -1 : 1;
+        var u = ctx.s;
+        var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+        var hh = Math.max(0.75, g.in.length * 0.25 + 0.25) * u; // halbe Hoehe
+        var hw = 0.6 * u * (ctx.X(n[0] + 1) > cx ? 1 : -1) * sx; // halbe Breite, mit Richtung
+        var at = function (a, b) {
+            return [cx + a * hw, cy + b * hh];
+        };
+        var backAt = function () {
+            return -1;
+        };
+        if (o.style === "ansi") {
+            var i, points;
+            if (kind === "and") {
+                points = [at(0, -1), at(-1, -1), at(-1, 1), at(0, 1)];
+                for (i = 1; i < 12; i++) points.push(at(Math.sin((i / 12) * Math.PI), Math.cos((i / 12) * Math.PI)));
+                pxPoly(ctx, points, true, pen);
+            } else if (kind === "or" || kind === "xor") {
+                backAt = function (b) {
+                    return -1 + 0.28 * (1 - b * b);
+                };
+                points = [];
+                for (i = 0; i <= 12; i++) points.push(at(backAt(-1 + i / 6), -1 + i / 6));
+                // Vorderseite: zwei Boegen von den hinteren Ecken zur Spitze
+                for (i = 1; i <= 12; i++) points.push(at(-1 + 2 * (1 - Math.pow(1 - i / 12, 1.7)), 1 - i / 12));
+                for (i = 1; i < 12; i++) points.push(at(-1 + 2 * (1 - Math.pow(i / 12, 1.7)), -i / 12));
+                pxPoly(ctx, points, true, pen);
+                if (kind === "xor") {
+                    points = [];
+                    for (i = 0; i <= 12; i++) points.push(at(backAt(-1 + i / 6) - 0.22, -1 + i / 6));
+                    pxPoly(ctx, points, false, pen);
+                }
+            } else {
+                pxPoly(ctx, [at(-1, -1), at(-1, 1), at(1, 0)], true, pen);
+            }
+        } else {
+            // DIN/IEC: Kasten mit Funktionszeichen
+            pxPoly(ctx, [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], true, pen);
+            label(ctx, cx, cy, GATE_TEXT[type], { size: "m", anchor: "middle" });
+        }
+        g.in.forEach(function (point) {
+            var p = px(ctx, point);
+            pxLine(ctx, p[0], p[1], cx + backAt((p[1] - cy) / hh) * hw, p[1], pen);
+        });
+        var out = px(ctx, g.out);
+        var tip = cx + hw;
+        var dir = hw > 0 ? 1 : -1;
+        if (negated) {
+            pxCircle(ctx, tip + dir * 4, cy, 4, pen, ctx.color("surface").c);
+            tip += dir * 8;
+        }
+        pxLine(ctx, tip, cy, out[0], out[1], pen);
+        if (o.name) label(ctx, cx, cy - hh - 4, String(o.name).slice(0, 30), { size: "s", anchor: "middle", valign: "bottom" });
+    };
+
+    DRAW.transformer = function (ctx, n, o) {
+        var g = PINS.transformer(n[0], n[1], o, ctx.dn);
+        var pen = penOf(ctx, o);
+        var k = Math.min(1, ctx.s / 34);
+        var cx = ctx.X(n[0]), cy = ctx.Y(n[1]);
+        [[-1, g.p1, g.p2], [1, g.s1, g.s2]].forEach(function (coil) {
+            var side = coil[0];
+            var column = cx + side * 9 * k;
+            var points = [];
+            for (var i = 0; i < 4; i++) {
+                for (var j = 0; j <= 8; j++) {
+                    var angle = -Math.PI / 2 + (j / 8) * Math.PI;
+                    points.push([column - side * 5 * k * Math.cos(angle), cy - 15 * k + 10 * k * i + 5 * k * Math.sin(angle)]);
+                }
+            }
+            pxPoly(ctx, points, false, pen);
+            [[coil[1], -1], [coil[2], 1]].forEach(function (end) {
+                var p = px(ctx, end[0]);
+                var edge = cy + (p[1] < cy ? -20 * k : 20 * k);
+                pxPoly(ctx, [p, [column, p[1]], [column, edge]], false, pen);
+            });
+        });
+        pxLine(ctx, cx - 2.5 * k, cy - 20 * k, cx - 2.5 * k, cy + 20 * k, pen, 1);
+        pxLine(ctx, cx + 2.5 * k, cy - 20 * k, cx + 2.5 * k, cy + 20 * k, pen, 1);
+        var topY = Math.min(ctx.Y(n[1] - 1), ctx.Y(n[1] + 1));
+        if (o.name) label(ctx, cx, topY - 5, String(o.name).slice(0, 30), { size: "s", anchor: "middle", valign: "bottom" });
+        if (o.value) label(ctx, cx, Math.max(ctx.Y(n[1] - 1), ctx.Y(n[1] + 1)) + 5, String(o.value).slice(0, 30), { size: "s", fill: "muted", anchor: "middle", valign: "top" });
+    };
+
+    DRAW.pot = function (ctx, n, o) {
+        var g = PINS.pot(n[0], n[1], n[2], n[3], o, ctx.dn);
+        var horizontal = Math.abs(n[2] - n[0]) >= Math.abs(n[3] - n[1]);
+        var w = px(ctx, g.w);
+        var cx = (ctx.X(n[0]) + ctx.X(n[2])) / 2, cy = (ctx.Y(n[1]) + ctx.Y(n[3])) / 2;
+        // Beschriftung auf die Seite, die dem Schleifer gegenueberliegt
+        var side = horizontal ? (w[1] < cy ? "below" : "above") : w[0] > cx ? "left" : "right";
+        DRAW.part(ctx, n, merge(o, { side: o.side || side, flip: false }), "resistor");
+        var pen = penOf(ctx, o);
+        var tip = horizontal ? [cx, cy + (w[1] < cy ? -8 : 8)] : [cx + (w[0] > cx ? 8 : -8), cy];
+        pxLine(ctx, w[0], w[1], tip[0], tip[1], pen);
+        pxArrow(ctx, tip[0], tip[1], tip[0] - w[0], tip[1] - w[1], 7, pen);
+    };
+
     /* ---- Zeichnen ---------------------------------------------------------------- */
     function context(st, scale, ink, emit, bounds) {
         var o = st.opts;
@@ -492,6 +938,7 @@
         var pal = colors();
         return {
             s: scale,
+            dn: o.yUp ? -1 : 1,
             family: st.family,
             X: function (x) {
                 return (x - o.x) * scale;
@@ -759,7 +1206,33 @@
                 return d;
             };
         });
+        // die Lage der Anschluesse gibt es auch ohne Zeichenflaeche - das Skript rechnet damit weiter
+        Object.keys(MULTI).forEach(function (name) {
+            d[name] = function () {
+                return multi(name, arguments, 1, nothing);
+            };
+        });
         return d;
+    }
+
+    /** Anschluesse eines Bausteins rechnen; gezeichnet (keep) wird nur mit endlichen Werten */
+    function multi(name, args, dn, keep) {
+        try {
+            var count = MULTI[name];
+            var opts = args[count] && typeof args[count] === "object" ? args[count] : {};
+            var nums = [];
+            var valid = true;
+            for (var i = 0; i < count; i++) {
+                var value = finite(args[i]);
+                if (value === null) valid = false;
+                nums.push(value === null ? NaN : value);
+            }
+            var pins = PINS[name].apply(null, nums.concat([opts, dn]));
+            if (valid) keep(nums, opts);
+            return pins;
+        } catch (e) {
+            return {};
+        }
     }
 
     function create(target, input) {
@@ -856,6 +1329,14 @@
         d.wire = function (points, opts) {
             return points_(points, opts, "wire");
         };
+        // Bausteine mit mehreren Anschluessen geben die Lage ihrer Anschluesse zurueck
+        Object.keys(MULTI).forEach(function (name) {
+            d[name] = function () {
+                return multi(name, arguments, st.opts.yUp ? -1 : 1, function (nums, opts) {
+                    if (st.ok) push(name, nums, opts);
+                });
+            };
+        });
         d.poly = function (points, opts) {
             return points_(points, opts, "poly");
         };
