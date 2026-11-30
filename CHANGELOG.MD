@@ -1,5 +1,19 @@
 ### Versionhistory
 
+#### Version 1.8.0:
+    1. Drawing area: more for circuit diagrams
+       1. Components with several connections, placed on the grid; each call returns the
+          position of its connections for wiring
+          - d.ic: box with named (and numbered) pins on all four sides
+          - d.opamp: operational amplifier, optionally with supply pins
+          - d.transistor: npn, pnp, nmos, pmos
+          - d.gate: and, or, nand, nor, xor, xnor, not, buffer - DIN/IEC boxes or ANSI shapes,
+            2 to 4 inputs
+          - d.transformer and d.pot (potentiometer with wiper)
+       2. More parts for d.part: led, zener, ecap (polarized), fuse, crystal, varres,
+          pushbutton, vsource, isource, voltmeter, ammeter, motor, generator
+       3. All of it also works from data-djs-draw
+
 #### Version 1.7.1:
     1. Fix: character codes from HTML (&#8230; &amp; &euro;) in texts that reach a chart or a
        drawing from a script, from JSON or from AngularJS were shown literally. They are now

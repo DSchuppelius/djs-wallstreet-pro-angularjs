@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.7.1
+-   **Version:** 1.8.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -89,8 +89,22 @@ number of pixels (less only if there is too little room) and the symbols keep th
     d.part("coil", 4, 0, 4, 2, { name: "L1", value: "0,33 mH", side: "left" });
     d.wire([[4, 0], [6.5, 0]]).node(4, 0).ground(4, 2);
 
-Parts: `resistor`, `coil`, `capacitor`, `speaker`, `source`, `battery`, `diode`, `switch`,
-`lamp` - each between two points, in any direction, with `name` and `value` next to it.
+Parts: `resistor`, `coil`, `capacitor`, `ecap`, `speaker`, `source`, `vsource`, `isource`,
+`battery`, `diode`, `led`, `zener`, `switch`, `pushbutton`, `lamp`, `fuse`, `crystal`, `varres`,
+`voltmeter`, `ammeter`, `motor`, `generator` - each between two points, in any direction, with
+`name` and `value` next to it.
+
+Components with several connections sit on the grid and return where their connections are, so
+wires can be attached without calculating:
+
+    var ic = d.ic(0, 0, { name: "NE555", left: [["TRIG", 2], ["THR", 6]], right: [["OUT", 3]],
+                          top: [["VCC", 8]], bottom: [["GND", 1]] });
+    var t = d.transistor(8, 0, { type: "npn" });       // npn, pnp, nmos, pmos -> { b, c, e }
+    d.wire([ic.pins.OUT, t.b]);
+    var op = d.opamp(4, 3);                            // -> { inv, non, out, vp, vn }
+    var g = d.gate(4, 6, { type: "nand", inputs: 2 }); // DIN/IEC, style: "ansi" -> { in, out }
+    var tr = d.transformer(8, 6);                      // -> { p1, p2, s1, s2 }
+    var p = d.pot(0, 8, 3, 8, { name: "P1" });         // -> { a, b, w }
 
 Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
 6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute
