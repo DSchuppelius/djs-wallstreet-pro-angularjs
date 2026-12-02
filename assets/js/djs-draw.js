@@ -215,7 +215,11 @@
     function label(ctx, x, y, text, o) {
         // x, y in Pixeln. valign: wo der Punkt am Text sitzt (middle, top = Text darunter, bottom)
         text = plain(text);
-        var size = ctx.size(o.size);
+        if (o.cx !== undefined) {
+            x = o.cx;
+            y = o.cy;
+        }
+        var size = o.px > 0 ? o.px : ctx.size(o.size);
         var width = measure(text, size, ctx.family, o.bold);
         var anchor = o.anchor === "middle" || o.anchor === "end" ? o.anchor : "start";
         var base = o.valign === "top" ? size * 0.8 : o.valign === "bottom" ? -size * 0.25 : size * 0.35;
@@ -244,6 +248,38 @@
             frame = [Math.min(frame[0], px), Math.min(frame[1], py), Math.max(frame[2], px), Math.max(frame[3], py)];
         });
         if (ctx.labels) ctx.labels.push(frame);
+    }
+
+    /** shrinkText: Eine mittig gesetzte Beschriftung, die in einer gefuellten Flaeche (rect) steht
+     *  und breiter ist als diese - etwa das Mass eines schmalen Teils im Zuschnittplan -, ragt in
+     *  die Nachbarteile. Sie wird hochkant gestellt, wenn sie so hineinpasst, und sonst so weit
+     *  verkleinert (nie unter LEAST_TEXT), bis sie in der laengeren Richtung Platz hat. */
+    function fitted(ctx, x, y, text, o) {
+        if (o.anchor !== "middle" || o.rotate || o.px) return o;
+        var rects = ctx.rects();
+        var home = null;
+        for (var i = 0; i < rects.length; i++) {
+            var r = rects[i];
+            if (x > r[0] && x < r[2] && y > r[1] && y < r[3] && (!home || (r[2] - r[0]) * (r[3] - r[1]) < (home[2] - home[0]) * (home[3] - home[1]))) home = r;
+        }
+        if (!home) return o;
+        var size = ctx.size(o.size);
+        var width = measure(plain(text), size, ctx.family, o.bold);
+        var across = home[2] - home[0] - 6;
+        var along = home[3] - home[1] - 6;
+        if (width <= across) return o;
+        var upright = along > across;
+        var room = Math.max(across, along, 1);
+        var out = merge(o, {});
+        if (upright) out.rotate = 90;
+        if (width > room) out.px = Math.round(Math.max(Math.min(LEAST_TEXT, size), (size * room) / width) * 10) / 10;
+        if (upright) {
+            // hochkant in die Mitte der Flaeche: der Punkt des Rechners galt fuer waagerechten Text
+            out.valign = "middle";
+            out.cx = (home[0] + home[2]) / 2;
+            out.cy = (home[1] + home[3]) / 2;
+        }
+        return out;
     }
 
     /** Zahl der Textpaare, die sich in beiden Richtungen um mehr als 3 px ueberdecken */
@@ -305,7 +341,9 @@
             ctx.el("polyline", merge({ points: points.join(" "), fill: "none" }, stroke(ctx, o, "ink")));
         },
         text: function (ctx, n, o, text) {
-            label(ctx, ctx.X(n[0]) + clamp(o.dx, -200, 200, 0), ctx.Y(n[1]) + clamp(o.dy, -200, 200, 0), text, o);
+            var x = ctx.X(n[0]) + clamp(o.dx, -200, 200, 0);
+            var y = ctx.Y(n[1]) + clamp(o.dy, -200, 200, 0);
+            label(ctx, x, y, text, ctx.fit ? fitted(ctx, x, y, text, o) : o);
         },
         dimH: function (ctx, n, o, text) {
             var a = ctx.X(n[0]), b = ctx.X(n[1]), y0 = ctx.Y(n[2]);
@@ -1166,6 +1204,7 @@
         var o = st.opts;
         var narrow = window.innerWidth < 600;
         var pal = colors();
+        var found = null;
         return {
             s: scale,
             dn: o.yUp ? -1 : 1,
@@ -1190,6 +1229,22 @@
                 return { c: pal[name] || ink, o: 1 };
             },
             el: emit,
+            // shrinkText: Beschriftungen an ihre Flaeche anpassen (siehe fitted)
+            fit: !!o.shrinkText,
+            rects: function () {
+                if (!found) {
+                    var self = this;
+                    found = [];
+                    st.items.forEach(function (item) {
+                        var n = item[1];
+                        if (item[0] !== "rect" || !item[2].fill || item[2].fill === "none") return;
+                        var x0 = Math.min(self.X(n[0]), self.X(n[0] + n[2]));
+                        var y0 = Math.min(self.Y(n[1]), self.Y(n[1] + n[3]));
+                        found.push([x0, y0, x0 + Math.abs(n[2]) * scale, y0 + Math.abs(n[3]) * scale]);
+                    });
+                }
+                return found;
+            },
             box: function (x0, y0, x1, y1) {
                 if (x0 < bounds[0]) bounds[0] = x0;
                 if (y0 < bounds[1]) bounds[1] = y0;

@@ -1,5 +1,11 @@
 ### Versionhistory
 
+#### Version 1.9.3:
+    1. Sketches that were taken over (and every drawing with shrinkText): a centred label that
+       stands in a filled area and is wider than it - the size of a narrow part in a cutting
+       plan - ran into the neighbouring parts. It is now set upright if it fits that way, and
+       otherwise made smaller (never below 7 px) until it fits along the longer side
+
 #### Version 1.9.2:
     1. Charts in print: legend, axis labels and grid were drawn for the screen - light text of a
        dark page ended up on white paper, and a chart wider than the sheet was squeezed, its
