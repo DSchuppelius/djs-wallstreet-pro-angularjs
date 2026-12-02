@@ -1,5 +1,12 @@
 ### Versionhistory
 
+#### Version 1.9.2:
+    1. Charts in print: legend, axis labels and grid were drawn for the screen - light text of a
+       dark page ended up on white paper, and a chart wider than the sheet was squeezed, its
+       legend with it. Before printing every chart is now redrawn in the light scheme with
+       black text, in the width of the paper and at double resolution; afterwards it returns
+       to the look of the page
+
 #### Version 1.9.1:
     1. Sketches that were taken over (djsDraw.adopt): on a narrow area their labels ran into
        each other, because these drawings were laid out for text that shrinks with the image.

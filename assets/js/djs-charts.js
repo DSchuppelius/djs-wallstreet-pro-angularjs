@@ -123,15 +123,20 @@
         return (t[0] * 299 + t[1] * 587 + t[2] * 114) / 1000 > 140;
     }
 
+    /* Ausdruck: Die Zeichenflaeche ist ein Bild - was am Bildschirm hell auf dunkel steht, stuende
+       hell auf weissem Papier. Solange gedruckt wird, gilt deshalb das helle Schema mit schwarzer
+       Schrift (siehe "Drucken" unten). */
+    var printing = false;
+
     var theme = null;
     function readTheme() {
-        var dark = isDark();
+        var dark = !printing && isDark();
         var body = getComputedStyle(doc.body || root);
-        var text = rgba("var(--color-base-content, " + body.color + ")", body.color);
+        var text = printing ? [0, 0, 0, 1] : rgba("var(--color-base-content, " + body.color + ")", body.color);
         theme = {
             dark: dark,
             text: text,
-            surface: rgba("var(--color-base-100, " + (dark ? "#24262d" : "#ffffff") + ")"),
+            surface: printing ? [255, 255, 255, 1] : rgba("var(--color-base-100, " + (dark ? "#24262d" : "#ffffff") + ")"),
             primary: rgba("var(--color-primary, var(--link-color, " + SERIES[dark ? "dark" : "light"][0] + "))"),
             series: SERIES[dark ? "dark" : "light"].map(function (hex) {
                 return rgba(hex);
@@ -149,8 +154,8 @@
     function applyDefaults() {
         var t = readTheme();
         var d = Chart.defaults;
-        d.color = css(t.text, 0.82);
-        d.borderColor = css(t.text, 0.12);
+        d.color = css(t.text, printing ? 1 : 0.82);
+        d.borderColor = css(t.text, printing ? 0.3 : 0.12);
         d.font.family = t.font;
         d.font.size = 13;
         d.responsive = true;
@@ -257,7 +262,11 @@
     var repaintTimer = 0;
     function repaint() {
         window.clearTimeout(repaintTimer);
-        repaintTimer = window.setTimeout(function () {
+        repaintTimer = window.setTimeout(repaintNow, 60);
+    }
+    function repaintNow() {
+        window.clearTimeout(repaintTimer);
+        {
             var before = { color: Chart.defaults.color, border: Chart.defaults.borderColor };
             applyDefaults();
             var after = { color: Chart.defaults.color, border: Chart.defaults.borderColor };
@@ -283,12 +292,75 @@
                 if (chart.config.clearCache) chart.config.clearCache();
                 chart.update("none");
             });
-        }, 60);
+        }
     }
     new MutationObserver(repaint).observe(root, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
     if (window.matchMedia) {
         window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
     }
+
+    /* ---- Drucken ---------------------------------------------------------------
+     * Vor dem Ausdruck: helles Schema, schwarze Schrift, und jedes Diagramm in der Breite des
+     * Papiers neu gezeichnet. Sonst verkleinert der Browser das Bild vom breiten Bildschirm auf
+     * die Seite - Legende und Achsen schrumpfen mit und sind kaum zu lesen. Danach zurueck. */
+    var PRINT_WIDTH = 660; // nutzbare Breite einer A4-/Letter-Seite in CSS-Pixeln (Rand 1,5 cm)
+    /* Chart.js zeichnet jede Aenderung erst im naechsten Bild (auch ohne Animation laeuft sie ueber
+       dessen Taktgeber). Der Browser nimmt das Druckbild aber gleich nach "beforeprint" auf:
+       den Taktgeber von Hand weiterdrehen, bis alles gezeichnet ist. */
+    function flush() {
+        var animator = Chart.animator;
+        if (!animator || typeof animator._update !== "function") return;
+        var late = Date.now() + 60000;
+        for (var i = 0; i < 3; i++) animator._update(late);
+    }
+
+    function setPrinting(on) {
+        if (printing === on) return;
+        printing = on;
+        var charts = Object.keys(Chart.instances).map(function (id) {
+            return Chart.instances[id];
+        });
+        // Ohne Animation zeichnet Chart.js sofort - der Browser nimmt das Bild der Seite gleich
+        // nach diesem Ereignis auf, ein Bild spaeter waere zu spaet
+        charts.forEach(function (chart) {
+            if (on) {
+                chart._djsAnimation = chart.options.animation;
+                chart.options.animation = false;
+            }
+        });
+        repaintNow();
+        if (on) flush();
+        charts.forEach(function (chart) {
+            var box = chart.canvas && chart.canvas.parentNode;
+            if (!box) return;
+            // Chart.js misst den Kasten um die Zeichenflaeche aus: dessen Breite begrenzen
+            if (on) {
+                chart._djsWidth = box.style.width;
+                if (box.clientWidth > PRINT_WIDTH) box.style.width = PRINT_WIDTH + "px";
+                chart.options.devicePixelRatio = Math.max(window.devicePixelRatio || 1, 2);
+                chart.resize();
+            } else {
+                box.style.width = chart._djsWidth || "";
+                delete chart._djsWidth;
+                chart.options.devicePixelRatio = undefined;
+                chart.resize();
+                chart.options.animation = chart._djsAnimation;
+                delete chart._djsAnimation;
+            }
+        });
+        if (on) {
+            flush();
+            charts.forEach(function (chart) {
+                chart.draw();
+            });
+        }
+    }
+    window.addEventListener("beforeprint", function () {
+        setPrinting(true);
+    });
+    window.addEventListener("afterprint", function () {
+        setPrinting(false);
+    });
 
     /* ---- Diagramme aus Attributen ---------------------------------------------- */
     var locale = root.lang || undefined;
