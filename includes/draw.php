@@ -10,6 +10,7 @@
  * Zentrale Zeichenflaeche fuer massstaebliche Skizzen (assets/js/djs-draw.js). Geladen wird nur
  * auf Seiten, die sie brauchen:
  *   - Shortcode [djs-draw ...] oder ein Element mit data-djs-draw (ohne eigenes Skript)
+ *   - ein Umschalter zwischen Darstellungen (data-djs-switch)
  *   - Inhalte, deren Skript noch selbst ein SVG baut (createElementNS): die Zeichenflaeche
  *     uebernimmt solche Zeichnungen nach dem Laden
  *   - Inhalte, deren Skript djsDraw.create(...) aufruft - die Zeichenflaeche muss dann schon
@@ -55,7 +56,7 @@ function djs_draw_needed(): string {
         }
         // createElementNS: ein Rechner zeichnet sein SVG noch selbst - die Zeichenflaeche uebernimmt
         // es nach dem Laden (djsDraw.adopt), dafuer genuegt das Skript am Seitenende
-        if (preg_match('/\[djs-draw[\s\]]|data-djs-draw/i', $text) || str_contains($text, "createElementNS")) {
+        if (preg_match('/\[djs-draw[\s\]]|data-djs-draw|data-djs-switch/i', $text) || str_contains($text, "createElementNS")) {
             $needed = "declarative";
         }
     }

@@ -154,6 +154,18 @@
     display: none;
 }
 
+/* Umschalter zwischen Darstellungen am selben Platz (data-djs-switch), z. B. 2D | 3D */
+.djs-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: 0.25rem 0 0.6rem;
+}
+
+[data-djs-switch] > [data-djs-switch-label][hidden] {
+    display: none !important;
+}
+
 @media (max-width: 40rem) {
     .djs-draw {
         padding: 0.75rem 0.5rem 0.5rem;
@@ -167,7 +179,8 @@
         break-inside: avoid;
     }
 
-    .djs-draw__tools {
+    .djs-draw__tools,
+    .djs-switch {
         display: none;
     }
 }

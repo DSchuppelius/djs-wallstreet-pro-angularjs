@@ -1,5 +1,14 @@
 ### Versionhistory
 
+#### Version 1.12.0:
+    1. Switch between views in the same place: a container with data-djs-switch shows one of
+       its children marked with data-djs-switch-label and puts buttons with these labels
+       above them - for example "2D" for the flat sketch and "3D" for the body in space
+       1. The value of data-djs-switch is a name: the choice applies to every switch of
+          that name on the page and stays when a calculator rebuilds its output
+       2. With a single view there are no buttons; printed is the view that is shown
+       3. The drawing area is also loaded on pages whose content names data-djs-switch
+
 #### Version 1.11.0:
     1. Drawing area, bodies in space: change of view between 3D and flat. With views: true
        buttons below the drawing show the same model in 3D (the view from view), from the
