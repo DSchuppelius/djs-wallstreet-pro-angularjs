@@ -14,6 +14,10 @@
  *     uebernimmt solche Zeichnungen nach dem Laden
  *   - Inhalte, deren Skript djsDraw.create(...) aufruft - die Zeichenflaeche muss dann schon
  *     im <head> bereitstehen, weil das Skript des Inhalts beim Lesen der Seite laeuft
+ *
+ * Koerper im Raum (assets/js/djs-draw-3d.js) kommen nur dazu, wenn der Inhalt einen Blick (view)
+ * oder einen 3D-Befehl nennt. Erkennt diese Pruefung eine Seite nicht (Skript aus einer Datei),
+ * laedt die Zeichenflaeche den Zusatz selbst nach - dafuer steht seine Adresse in djsDraw3dUrl.
  */
 
 /**
@@ -40,9 +44,14 @@ function djs_draw_needed(): string {
         if ($text === "") {
             continue;
         }
+        if (!djs_draw_3d_needed() && preg_match('/\bview\s*(?:["\']|&quot;|&#0?34;|&#0?39;)?\s*:|\.(?:box|cylinder|sphere|prism|face|line3|text3|dim3)\s*\(|\[\s*(?:"|&quot;)(?:box|cylinder|sphere|prism|face|line3|text3|dim3)(?:"|&quot;)/', $text)) {
+            djs_draw_3d_needed(true);
+        }
         if (str_contains($text, "djsDraw.")) {
             $needed = "script";
-            break;
+        }
+        if ($needed === "script") {
+            continue;
         }
         // createElementNS: ein Rechner zeichnet sein SVG noch selbst - die Zeichenflaeche uebernimmt
         // es nach dem Laden (djsDraw.adopt), dafuer genuegt das Skript am Seitenende
@@ -52,6 +61,18 @@ function djs_draw_needed(): string {
     }
 
     return $needed = (string) apply_filters("djs_draw_needed", $needed);
+}
+
+/**
+ * Nennt der Inhalt Koerper im Raum? Gesetzt von djs_draw_needed(); eigene Faelle meldet der
+ * Filter "djs_draw_3d_needed".
+ */
+function djs_draw_3d_needed(?bool $set = null): bool {
+    static $found = false;
+    if ($set !== null) {
+        $found = $set;
+    }
+    return $found;
 }
 
 function djs_draw_enqueue(): void {
@@ -64,6 +85,14 @@ function djs_draw_enqueue(): void {
     $css  = "css/draw.css";
 
     wp_enqueue_script("djs-draw", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
+
+    // Koerper im Raum: gleich mitladen, wenn der Inhalt sie nennt - sonst nur die Adresse zum Nachladen
+    $file3d = "js/djs-draw-3d.js";
+    $url3d  = add_query_arg("ver", (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file3d), DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file3d);
+    wp_add_inline_script("djs-draw", "window.djsDraw3dUrl=" . wp_json_encode($url3d) . ";", "before");
+    if (apply_filters("djs_draw_3d_needed", djs_draw_3d_needed())) {
+        wp_enqueue_script("djs-draw-3d", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file3d, ["djs-draw"], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file3d), $args);
+    }
     wp_enqueue_style("djs-draw", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $css, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $css));
 }
 add_action("wp_enqueue_scripts", "djs_draw_enqueue", 6);

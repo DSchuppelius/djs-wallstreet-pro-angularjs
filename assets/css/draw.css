@@ -84,6 +84,41 @@
     opacity: 1;
 }
 
+/* Koerper im Raum, drehbar (rotate: true): ziehen dreht die Ansicht. Senkrechtes Wischen bleibt
+   dem Blaettern der Seite. Texte, die beim Drehen ueber den Rand wandern, bleiben sichtbar. */
+.djs-draw__plot--rotate {
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    border-radius: var(--radius-small, 0.6rem);
+}
+
+.djs-draw__plot--rotate.is-turning {
+    cursor: grabbing;
+}
+
+.djs-draw__plot--rotate:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 4px;
+}
+
+.djs-draw__hint {
+    float: left;
+    padding: 0.25rem 0.125rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    opacity: 0.55;
+}
+
+.djs-draw__reset {
+    margin-right: 1rem;
+}
+
+.djs-draw__reset[hidden] {
+    display: none;
+}
+
 @media (max-width: 40rem) {
     .djs-draw {
         padding: 0.75rem 0.5rem 0.5rem;
