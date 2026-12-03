@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.10.0
+-   **Version:** 1.11.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -146,6 +146,7 @@ comparable. Axes: x to the right, y to the back, z up.
 | ---------------- | ------------------------------------------------------------------------------------ |
 | `view`           | `iso`, `dimetric`, `front`, `back`, `side` (from the right), `left`, `top` or `{ yaw: 30, pitch: 20 }` in degrees |
 | `rotate: true`   | the view can be turned: drag with the mouse (on a phone: swipe sideways), arrow keys; Home, a double click or "Reset" returns to the start. Scale and frame stay put while turning |
+| `views: true`    | buttons below the drawing switch the view of the same model: "3D" (the view from `view`) and flat from the front, from the side and from above. Own choice as a list, e.g. `["3d", "front", "top"]`. Works with and without `rotate`; a flat view fills the area, the chosen view stays after a new calculation |
 | `hidden: "dash"` | hidden edges of all bodies dashed (also per body; `"none"` switches them off)         |
 
 `prism` pulls an outline along the third axis - `plane: "xy"` (floor plan), `"xz"` (front

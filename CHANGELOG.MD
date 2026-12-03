@@ -1,5 +1,15 @@
 ### Versionhistory
 
+#### Version 1.11.0:
+    1. Drawing area, bodies in space: change of view between 3D and flat. With views: true
+       buttons below the drawing show the same model in 3D (the view from view), from the
+       front, from the side and from above; an own choice is given as a list (views: ["3d",
+       "front", "top"]). Works with and without rotate
+       1. A flat view fills the drawing area. Turning out of it returns to the frame for
+          turning; the chosen view stays after a new calculation and is what gets printed
+          and saved
+       2. With the buttons, "3D" takes the place of "Reset"
+
 #### Version 1.10.0:
     1. Drawing area: bodies in space. With the option view (iso, dimetric, front, back, side,
        left, top or yaw/pitch in degrees) djsDraw draws boxes, cylinders (also slanted, cones
