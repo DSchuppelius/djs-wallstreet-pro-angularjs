@@ -85,7 +85,8 @@
  * Schraege Masslinie zwischen zwei beliebigen Punkten:
  *   d.dim(x1, y1, x2, y2, "3,61 m", { side: "above" | "below" | "left" | "right", offset: 0 });
  *
- * Koerper im Raum: create(ziel, { view: "iso" }) schaltet auf 3D um - Befehle box, cylinder,
+ * Koerper im Raum: create(ziel, { view: "iso", views: true }) schaltet auf 3D um (views: Knoepfe
+ * zum Wechsel zwischen 3D und den flachen Ansichten) - Befehle box, cylinder,
  * sphere, prism, face, line3, text3, dim3. Beschrieben in djs-draw-3d.js; die Datei wird nur fuer
  * solche Zeichnungen geladen (includes/draw.php, sonst bei Bedarf von hier nachgeladen).
  */
@@ -1354,6 +1355,7 @@
             o.width = flat.width;
             o.height = flat.height;
             o.tall = flat.tall;
+            o.tight = !!flat.tight;
         }
         st.seen = true;
         var visible = st.ok && (st.flat || st.items).length > 0;
@@ -1383,7 +1385,7 @@
         var scale, bounds;
         // drehbare Ansicht: ringsum Platz fuer Masse und Texte, die beim Drehen die Seite wechseln
         var roomToTurn = function (b) {
-            if (!o.three || !o.rotate) return;
+            if (!o.three || !o.rotate || o.tight) return;
             b[0] = Math.min(b[0], -TURN_ROOM);
             b[1] = Math.min(b[1], -TURN_ROOM);
             b[2] = Math.max(b[2], o.width * scale + TURN_ROOM);
@@ -1506,6 +1508,10 @@
         /** neue Blickrichtung: neu zeichnen, Massstab und Raender behalten */
         turn: function (st) {
             st.keep = true;
+            schedule(st);
+        },
+        /** andere Ansicht ohne drehbaren Rahmen: neu einpassen */
+        redraw: function (st) {
             schedule(st);
         },
     };
@@ -1676,6 +1682,7 @@
             three: three,
             view: three ? input.view : null,
             rotate: three && !!input.rotate,
+            views: three && input.views ? input.views : null,
             hidden: input.hidden === "dash" ? "dash" : input.hidden === "none" ? "none" : "",
             width: three ? 1 : width,
             height: three ? 1 : height,

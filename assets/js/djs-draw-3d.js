@@ -35,6 +35,11 @@
  * von vorn, 90 = von rechts), pitch ist die Hoehe des Blicks (0 = waagerecht, 90 = von oben).
  * Gezeichnet wird parallel (ohne Fluchtpunkt): Laengen bleiben vergleichbar.
  *
+ * views: true - unter der Zeichnung stehen Knoepfe zum Wechsel der Ansicht: "3D" (die Ansicht
+ * aus view) und flach von vorn, von der Seite und von oben - dasselbe Modell, nur der Blick
+ * wechselt. Eigene Auswahl als Liste: views: ["3d", "front", "top"] (Namen wie bei view). Geht
+ * mit und ohne rotate; die gewaehlte Ansicht bleibt nach einem neuen Rechenlauf stehen.
+ *
  * rotate: true - die Ansicht laesst sich drehen: ziehen mit der Maus (auf dem Handy waagerecht
  * wischen), Pfeiltasten, Pos1 oder Doppelklick setzt zurueck. Massstab und Rahmen bleiben beim
  * Drehen stehen. Gedruckt und gespeichert wird die eingestellte Ansicht.
@@ -512,9 +517,10 @@
         var home = homeView(st.opts.view);
         var key = home.yaw + "/" + home.pitch;
         // dieselbe Ausgangsansicht nach einem neuen Rechenlauf: die gedrehte Ansicht bleibt
-        if (st.viewKey !== key || !st.view || !st.opts.rotate) {
+        if (st.viewKey !== key || !st.view || !(st.opts.rotate || st.opts.views)) {
             st.viewKey = key;
             st.view = { yaw: home.yaw, pitch: home.pitch };
+            st.tight = false;
         }
         st.home = home;
         return st.view;
@@ -876,7 +882,9 @@
         if (!items.length || bounds[0] === Infinity) return { items: [], x: 0, y: 0, width: 1, height: 1, tall: 0 };
 
         var x = bounds[0], y = bounds[1], width = bounds[2] - bounds[0], height = bounds[3] - bounds[1], tall = 0;
-        if (o.rotate) {
+        // eine per Knopf gewaehlte flache Ansicht fuellt die Flaeche, bis wieder gedreht wird
+        var tight = !!st.tight || !o.rotate;
+        if (!tight) {
             // drehbar: Rahmen, der fuer jede Drehung um die Hochachse reicht
             var half = geo.reach * Math.abs(Math.sin(pitch)) + (geo.rise / 2) * Math.cos(pitch);
             x = middle[0] - geo.reach;
@@ -895,12 +903,42 @@
             y -= (least - height) / 2;
             height = least;
         }
-        return { items: items, x: x, y: y, width: width, height: height, tall: tall };
+        return { items: items, x: x, y: y, width: width, height: height, tall: tall, tight: tight };
     }
 
     /* ---- Drehen -------------------------------------------------------------------- */
     function turned(st) {
         return !!(st.view && st.home && (Math.abs(st.view.yaw - st.home.yaw) > 0.01 || Math.abs(st.view.pitch - st.home.pitch) > 0.01));
+    }
+
+    var LABELS = {
+        "3d": ["3D", "3D"],
+        iso: ["Iso", "Iso"],
+        dimetric: ["Dimetrie", "Dimetric"],
+        front: ["Vorn", "Front"],
+        back: ["Hinten", "Back"],
+        side: ["Seite", "Side"],
+        right: ["Rechts", "Right"],
+        left: ["Links", "Left"],
+        top: ["Oben", "Top"],
+    };
+
+    /** Namen der Ansichten fuer die Knoepfe: true = 3D, vorn, Seite, oben */
+    function viewList(views) {
+        var list = views === true ? ["3d", "front", "side", "top"] : Array.isArray(views) ? views : [];
+        var out = [];
+        list.forEach(function (name) {
+            name = String(name).toLowerCase();
+            if (name === "home") name = "3d";
+            if (LABELS[name] && out.indexOf(name) < 0 && out.length < 6) out.push(name);
+        });
+        return out.length > 1 ? out : [];
+    }
+
+    function same(view, target) {
+        var yaw = Math.abs(((((view.yaw - target.yaw) % 360) + 540) % 360) - 180);
+        // von oben gesehen zaehlt die Drehung mit, sonst stuende der Grundriss schief
+        return yaw < 0.01 && Math.abs(view.pitch - target.pitch) < 0.01;
     }
 
     function attach(st, link) {
@@ -939,7 +977,45 @@
             st.turnTools = null;
             link.trim(st);
         }
-        if (st.turnTools) st.turnTools[1].hidden = !turned(st);
+        // Knoepfe zum Wechsel der Ansicht (views)
+        var names = viewList(st.opts.views);
+        var key = names.join(",");
+        if (st.viewTools && (st.viewTools.key !== key || !key)) {
+            st.viewTools.box.remove();
+            st.viewTools = null;
+            link.trim(st);
+        }
+        if (key && !st.viewTools && link.toolbar(st)) {
+            var box = doc.createElement("span");
+            box.className = "djs-draw__views";
+            box.setAttribute("role", "group");
+            box.setAttribute("aria-label", link.german ? "Ansicht" : "View");
+            var buttons = names.map(function (name) {
+                var button = doc.createElement("button");
+                button.type = "button";
+                button.className = "djs-draw__view";
+                button.textContent = LABELS[name][link.german ? 0 : 1];
+                button.addEventListener("click", function () {
+                    var target = name === "3d" ? st.home : homeView(name);
+                    if (!target) return;
+                    st.view = { yaw: target.yaw, pitch: target.pitch };
+                    st.tight = name !== "3d";
+                    link.redraw(st);
+                });
+                box.appendChild(button);
+                return button;
+            });
+            st.tools.insertBefore(box, st.tools.firstChild);
+            st.viewTools = { key: key, box: box, names: names, buttons: buttons };
+        }
+        if (st.viewTools && st.view) {
+            st.viewTools.names.forEach(function (name, i) {
+                var target = name === "3d" ? st.home : homeView(name);
+                st.viewTools.buttons[i].setAttribute("aria-pressed", target && same(st.view, target) ? "true" : "false");
+            });
+        }
+        // "Zuruecksetzen" nur ohne die Knoepfe - dort fuehrt "3D" zurueck
+        if (st.turnTools) st.turnTools[1].hidden = !turned(st) || !!st.viewTools;
 
         if (st.grip || !on) return;
         st.grip = true;
@@ -948,13 +1024,20 @@
             if (!st.opts.rotate || !st.view) return;
             st.view.yaw = ((((st.view.yaw + yaw + 180) % 360) + 360) % 360) - 180;
             st.view.pitch = Math.max(-90, Math.min(90, st.view.pitch + pitch));
-            link.turn(st);
+            if (st.tight) {
+                // aus der flachen Ansicht heraus gedreht: wieder der Rahmen zum Drehen
+                st.tight = false;
+                link.redraw(st);
+            } else {
+                link.turn(st);
+            }
         }
 
         function home() {
             if (!st.opts.rotate || !st.home) return;
             st.view = { yaw: st.home.yaw, pitch: st.home.pitch };
-            link.turn(st);
+            st.tight = false;
+            link.redraw(st);
         }
 
         var drag = null;
