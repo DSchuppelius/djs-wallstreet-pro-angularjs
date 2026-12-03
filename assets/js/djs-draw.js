@@ -81,6 +81,13 @@
  *
  * Ohne eigenes Skript: <div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,6,2.4,
  * {"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div> - zeichnet bei Aenderung neu.
+ *
+ * Schraege Masslinie zwischen zwei beliebigen Punkten:
+ *   d.dim(x1, y1, x2, y2, "3,61 m", { side: "above" | "below" | "left" | "right", offset: 0 });
+ *
+ * Koerper im Raum: create(ziel, { view: "iso" }) schaltet auf 3D um - Befehle box, cylinder,
+ * sphere, prism, face, line3, text3, dim3. Beschrieben in djs-draw-3d.js; die Datei wird nur fuer
+ * solche Zeichnungen geladen (includes/draw.php, sonst bei Bedarf von hier nachgeladen).
  */
 (function () {
     "use strict";
@@ -96,6 +103,7 @@
     var PAD = 6; // freier Rand um die Zeichnung (px)
     var MIN_TEXT = 9; // kleinste Schrift bei shrinkText (px) ...
     var LEAST_TEXT = 7; // ... und wie weit sie sinken darf, solange sich Texte noch ueberdecken
+    var TURN_ROOM = 34; // Rand einer drehbaren Ansicht (px)
     var DIM_GAP = 14; // Abstand der ersten Masslinie vom gemessenen Punkt (px)
     var SIZES = { s: [11, 10], m: [13, 11], l: [15, 13] }; // [normal, schmaler Bildschirm]
     var LEVELS = { 1: 0.12, 2: 0.25, 3: 0.45, 4: 1 };
@@ -107,7 +115,7 @@
         error: "var(--color-error, #ec4647)",
         surface: "var(--color-base-100, Canvas)",
     };
-    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot", "thyristor", "triac", "relay", "sevenSegment"];
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "dim", "box", "cylinder", "sphere", "prism", "face", "line3", "text3", "dim3", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot", "thyristor", "triac", "relay", "sevenSegment"];
     var MULTI = { ic: 2, opamp: 2, transistor: 2, gate: 2, transformer: 2, pot: 4, thyristor: 4, triac: 4, relay: 2, sevenSegment: 2 }; // Zahl der Koordinaten
     var german = /^de/i.test(root.lang || "");
     var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
@@ -116,6 +124,9 @@
     var byPlot = new WeakMap();
     var palette = null; // aufgeloeste Farben, bis zum naechsten Wechsel hell/dunkel
     var printing = false;
+    var three = null; // Zusatz fuer Koerper im Raum (djs-draw-3d.js), sobald geladen
+    var threeAsked = false;
+    var self = doc.currentScript ? doc.currentScript.src : "";
 
     /* ---- Helfer ---------------------------------------------------------------- */
     function finite(value) {
@@ -198,7 +209,8 @@
         if (!o.fill || o.fill === "none") return { fill: "none" };
         var c = ctx.color(o.fill);
         var attrs = { fill: c.c };
-        var opacity = (LEVELS[o.level] || LEVELS[2]) * c.o;
+        // gemischte Farbe [r, g, b] der 3D-Vorstufe: deckend, ausser sie nennt eine Deckkraft
+        var opacity = Array.isArray(o.fill) ? clamp(o.alpha, 0.05, 1, 1) : (LEVELS[o.level] || LEVELS[2]) * c.o;
         if (opacity < 1) attrs["fill-opacity"] = opacity;
         return attrs;
     }
@@ -374,6 +386,58 @@
             ctx.box(Math.min(x0, x - 4), Math.min(a, b), Math.max(x0, x + 4), Math.max(a, b));
             // Schrift laeuft von unten nach oben und steht ausserhalb der Masslinie
             label(ctx, x + dir * 5, (a + b) / 2, text, { anchor: "middle", valign: dir > 0 ? "top" : "bottom", rotate: 90, size: o.size });
+        },
+        /** Masslinie zwischen zwei beliebigen Punkten: parallel zur gemessenen Strecke, um den
+         *  Abstand in Richtung dir verschoben (dir: Richtung auf dem Bildschirm, y nach unten -
+         *  nennt die 3D-Vorstufe; sonst quer zur Strecke auf der Seite side). */
+        dim: function (ctx, n, o, text) {
+            var x1 = ctx.X(n[0]), y1 = ctx.Y(n[1]), x2 = ctx.X(n[2]), y2 = ctx.Y(n[3]);
+            var dx = x2 - x1, dy = y2 - y1;
+            var length = Math.sqrt(dx * dx + dy * dy);
+            if (length < 6) return; // Strecke zeigt auf den Betrachter: nichts zu bemassen
+            var ex = dx / length, ey = dy / length;
+            var ux, uy;
+            if (Array.isArray(o.dir) && finite(o.dir[0]) !== null && finite(o.dir[1]) !== null && Math.abs(o.dir[0] * -ey + o.dir[1] * ex) > 0.2) {
+                var dl = Math.sqrt(o.dir[0] * o.dir[0] + o.dir[1] * o.dir[1]);
+                ux = o.dir[0] / dl;
+                uy = o.dir[1] / dl;
+            } else {
+                ux = -ey;
+                uy = ex;
+                var side = o.side || (Math.abs(ex) < 0.3 ? "left" : "below");
+                var want = side === "above" ? [0, -1] : side === "left" ? [-1, 0] : side === "right" ? [1, 0] : [0, 1];
+                if (ux * want[0] + uy * want[1] < 0) {
+                    ux = -ux;
+                    uy = -uy;
+                }
+            }
+            var size = ctx.size(o.size);
+            // Abstand quer zur Strecke gemessen, auch wenn die Hilfslinien schraeg laufen
+            var cross = Math.abs(ux * -ey + uy * ex);
+            var gap = (DIM_GAP + clamp(o.offset, 0, 8, 0) * (size + 15)) / cross;
+            var ink = ctx.color("ink").c;
+            var ends = [
+                [x1, y1],
+                [x2, y2],
+            ].map(function (p) {
+                var q = [p[0] + ux * gap, p[1] + uy * gap];
+                ctx.el("line", { x1: round(p[0] + ux * 3), y1: round(p[1] + uy * 3), x2: round(q[0] + ux * 4), y2: round(q[1] + uy * 4), stroke: ink, "stroke-width": 0.75, "stroke-opacity": 0.5 });
+                // Endstrich quer zur Masslinie
+                ctx.el("line", { x1: round(q[0] + ey * 4), y1: round(q[1] - ex * 4), x2: round(q[0] - ey * 4), y2: round(q[1] + ex * 4), stroke: ink, "stroke-width": 1 });
+                ctx.box(Math.min(p[0], q[0]) - 4, Math.min(p[1], q[1]) - 4, Math.max(p[0], q[0]) + 4, Math.max(p[1], q[1]) + 4);
+                return q;
+            });
+            ctx.el("line", { x1: round(ends[0][0]), y1: round(ends[0][1]), x2: round(ends[1][0]), y2: round(ends[1][1]), stroke: ink, "stroke-width": 1 });
+            // Schrift laengs der Masslinie, lesbar von unten bzw. von rechts, ausserhalb der Linie
+            var turn = (Math.atan2(-dy, dx) * 180) / Math.PI;
+            if (turn > 90.5) turn -= 180;
+            else if (turn <= -89.5) turn += 180;
+            var rad = (turn * Math.PI) / 180;
+            // "oben" der Schrift auf dem Bildschirm; aussen = von der gemessenen Strecke weg
+            var nx = -Math.sin(rad), ny = -Math.cos(rad);
+            var out = -ey * ux + ex * uy > 0 ? [-ey, ex] : [ey, -ex];
+            var above = nx * out[0] + ny * out[1] > 0;
+            label(ctx, (ends[0][0] + ends[1][0]) / 2 + out[0] * 5, (ends[0][1] + ends[1][1]) / 2 + out[1] * 5, text, { anchor: "middle", valign: above ? "bottom" : "top", rotate: turn, size: o.size });
         },
     };
 
@@ -1224,6 +1288,7 @@
                 return Math.round(Math.max(Math.min(st.minText || MIN_TEXT, sizes[0]), Math.min(1, scale / o.fullScale) * sizes[0]) * 10) / 10;
             },
             color: function (name) {
+                if (Array.isArray(name)) return { c: "rgb(" + clamp(name[0], 0, 255, 0).toFixed(0) + "," + clamp(name[1], 0, 255, 0).toFixed(0) + "," + clamp(name[2], 0, 255, 0).toFixed(0) + ")", o: 1 };
                 if (name === "muted") return { c: ink, o: 0.55 };
                 if (name === "surface" && printing) return { c: "#fff", o: 1 };
                 return { c: pal[name] || ink, o: 1 };
@@ -1235,7 +1300,7 @@
                 if (!found) {
                     var self = this;
                     found = [];
-                    st.items.forEach(function (item) {
+                    (st.flat || st.items).forEach(function (item) {
                         var n = item[1];
                         if (item[0] !== "rect" || !item[2].fill || item[2].fill === "none") return;
                         var x0 = Math.min(self.X(n[0]), self.X(n[0] + n[2]));
@@ -1255,7 +1320,7 @@
     }
 
     function run(st, ctx) {
-        st.items.forEach(function (item) {
+        (st.flat || st.items).forEach(function (item) {
             try {
                 DRAW[item[0]](ctx, item[1], item[2], item[3]);
             } catch (e) {
@@ -1270,8 +1335,28 @@
         st.raf = 0;
         var plot = st.plot;
         if (!plot.isConnected) return;
+        var o = st.opts;
+        var keep = st.keep;
+        st.keep = false;
+        st.flat = null;
+        if (o.three && st.ok && st.items.length > 0) {
+            if (!three) {
+                loadThree(); // zeichnet, sobald der Zusatz da ist
+                return;
+            }
+            // Koerper im Raum: fuer die Blickrichtung in flache Befehle uebersetzen; das Motiv ist
+            // dann die Ausdehnung des Bildes
+            var pal = colors();
+            var flat = three.lower(st, { ink: printing ? "#111" : getComputedStyle(plot).color, colors: pal, surface: printing ? "#fff" : pal.surface });
+            st.flat = flat.items;
+            o.x = flat.x;
+            o.y = flat.y;
+            o.width = flat.width;
+            o.height = flat.height;
+            o.tall = flat.tall;
+        }
         st.seen = true;
-        var visible = st.ok && st.items.length > 0;
+        var visible = st.ok && (st.flat || st.items).length > 0;
         st.holder.hidden = !visible && !st.notes.length;
         notes(st);
         if (st.tools) st.tools.hidden = !visible;
@@ -1283,7 +1368,6 @@
         var avail = plot.clientWidth;
         if (!avail) return; // noch nicht sichtbar - der ResizeObserver meldet sich
         st.width = avail;
-        var o = st.opts;
         var style = getComputedStyle(plot);
         st.family = style.fontFamily;
         var ink = printing ? "#111" : style.color;
@@ -1293,16 +1377,27 @@
         // Massstab: Motiv plus die Raender, die Masse und Texte in Pixeln brauchen. Die Raender
         // haengen (ueber die Lage der Texte) leicht vom Massstab ab - ein paar Durchgaenge genuegen.
         var least = 8 / Math.max(o.width, o.height);
+        // drehbare Ansicht: der Massstab richtet sich nach der groessten Hoehe beim Kippen
+        var tall = o.three && o.tall > o.height ? o.tall : o.height;
         var most = o.unit || Infinity; // Schaltbilder: festes Raster, nur bei Platzmangel kleiner
         var scale, bounds;
+        // drehbare Ansicht: ringsum Platz fuer Masse und Texte, die beim Drehen die Seite wechseln
+        var roomToTurn = function (b) {
+            if (!o.three || !o.rotate) return;
+            b[0] = Math.min(b[0], -TURN_ROOM);
+            b[1] = Math.min(b[1], -TURN_ROOM);
+            b[2] = Math.max(b[2], o.width * scale + TURN_ROOM);
+            b[3] = Math.max(b[3], o.height * scale + TURN_ROOM);
+        };
         var fit = function () {
-            scale = Math.max(least, Math.min(most, maxW / o.width, maxH / o.height));
+            scale = Math.max(least, Math.min(most, maxW / o.width, maxH / tall));
             for (var pass = 0; pass < 5; pass++) {
                 bounds = [0, 0, o.width * scale, o.height * scale];
                 run(st, context(st, scale, ink, nothing, bounds));
+                roomToTurn(bounds);
                 var needW = bounds[2] - bounds[0] - o.width * scale + 2 * PAD;
                 var needH = bounds[3] - bounds[1] - o.height * scale + 2 * PAD;
-                var next = Math.max(least, Math.min(most, (maxW - needW) / o.width, (maxH - needH) / o.height));
+                var next = Math.max(least, Math.min(most, (maxW - needW) / o.width, (maxH - needH) / tall));
                 if (Math.abs(next - scale) <= scale * 0.002) break;
                 scale = next;
             }
@@ -1310,6 +1405,7 @@
             var measured = context(st, scale, ink, nothing, bounds);
             measured.labels = [];
             run(st, measured);
+            roomToTurn(bounds);
             return measured.labels;
         };
         st.minText = MIN_TEXT;
@@ -1325,7 +1421,17 @@
             maxW = room;
             st.shrink = true;
         }
-        var frames = fit();
+        // Beim Drehen bleiben Massstab und Raender stehen - sonst pumpt die Zeichnung mit jedem
+        // Bild. Texte, die dabei ueber den Rand wandern, bleiben sichtbar (overflow).
+        var held = keep && st.frame && st.frame.avail === avail && !printing ? st.frame : null;
+        var frames = [];
+        if (held) {
+            scale = held.scale;
+            bounds = [held.left, held.top, o.width * scale + held.right, o.height * scale + held.bottom];
+        } else {
+            frames = fit();
+            st.frame = o.three ? { avail: avail, scale: scale, left: bounds[0], top: bounds[1], right: bounds[2] - o.width * scale, bottom: bounds[3] - o.height * scale } : null;
+        }
         // shrinkText: ueberdecken sich Texte noch, darf die Schrift weiter sinken - aber nur,
         // solange das etwas aendert (die Schrift also an der Untergrenze haengt)
         while (st.shrink && st.minText > LEAST_TEXT && scale < o.fullScale && collisions(frames) > 0) {
@@ -1367,6 +1473,52 @@
         plot.textContent = "";
         plot.appendChild(svg);
         st.svg = svg;
+        if (o.three) three.attach(st, link);
+    }
+
+    /* ---- Koerper im Raum: Zusatz djs-draw-3d.js ---------------------------------- */
+    /** Leiste unter der Zeichnung (Speichern, Ansicht zuruecksetzen); null ohne eigenen Rahmen */
+    function toolbar(st) {
+        if (st.holder === st.plot) return null;
+        if (!st.tools) {
+            st.tools = doc.createElement("div");
+            st.tools.className = "djs-draw__tools";
+            st.tools.hidden = true;
+            st.holder.appendChild(st.tools);
+        }
+        return st.tools;
+    }
+
+    function trimTools(st) {
+        if (st.tools && !st.tools.firstChild) {
+            st.tools.remove();
+            st.tools = null;
+        }
+    }
+
+    var link = {
+        toolbar: toolbar,
+        trim: trimTools,
+        german: german,
+        isPrinting: function () {
+            return printing;
+        },
+        /** neue Blickrichtung: neu zeichnen, Massstab und Raender behalten */
+        turn: function (st) {
+            st.keep = true;
+            schedule(st);
+        },
+    };
+
+    function loadThree() {
+        if (threeAsked) return;
+        threeAsked = true;
+        var url = window.djsDraw3dUrl || (self ? self.replace(/djs-draw\.js/, "djs-draw-3d.js") : "");
+        if (!url) return;
+        var script = doc.createElement("script");
+        script.src = url;
+        script.async = true;
+        (doc.head || root).appendChild(script);
     }
 
     function notes(st) {
@@ -1427,6 +1579,15 @@
 
     /* ---- Als Bild speichern ------------------------------------------------------ */
     function save(st) {
+        if (st.opts.three && st.frame) {
+            // gedrehte Ansicht: Raender passend zur Blickrichtung, sonst waeren Texte abgeschnitten
+            try {
+                unschedule(st);
+                render(st);
+            } catch (e) {
+                st.raf = 0;
+            }
+        }
         if (!st.svg) return;
         var copy = st.svg.cloneNode(true);
         copy.setAttribute("xmlns", NS);
@@ -1508,17 +1669,23 @@
         var width = finite(input.width);
         var height = finite(input.height);
         var caption = holder.querySelector(":scope > .djs-draw__title");
+        // view schaltet auf Koerper im Raum um: die Ausdehnung ergibt sich dort aus den Koerpern
+        var three = input.view !== undefined && input.view !== null && input.view !== false;
         return {
-            ok: width !== null && height !== null && width > 0 && height > 0,
-            width: width,
-            height: height,
+            ok: three || (width !== null && height !== null && width > 0 && height > 0),
+            three: three,
+            view: three ? input.view : null,
+            rotate: three && !!input.rotate,
+            hidden: input.hidden === "dash" ? "dash" : input.hidden === "none" ? "none" : "",
+            width: three ? 1 : width,
+            height: three ? 1 : height,
             x: finite(input.x) || 0,
             y: finite(input.y) || 0,
             maxWidth: clamp(input.maxWidth, 80, 2400, 640),
             maxHeight: clamp(input.maxHeight, 40, 2400, 420),
             unit: clamp(input.unit, 4, 400, 0),
             shrinkText: !!input.shrinkText,
-            yUp: !!input.yUp,
+            yUp: !three && !!input.yUp,
             title: plain(String(input.title || (caption ? caption.textContent : "") || "")).slice(0, 200),
             save: input.save !== false && holder.getAttribute("data-save") !== "false",
         };
@@ -1566,7 +1733,7 @@
             if (!place) return dead();
             var st = byPlot.get(place.plot);
             if (!st) {
-                st = { plot: place.plot, holder: place.holder, items: [], notes: [], width: 0, raf: 0, seen: false, svg: null, tools: null, family: "sans-serif" };
+                st = { plot: place.plot, holder: place.holder, items: [], notes: [], width: 0, raf: 0, seen: false, svg: null, tools: null, saveButton: null, flat: null, frame: null, keep: false, family: "sans-serif" };
                 byPlot.set(place.plot, st);
                 states.push(st);
                 if (observer) observer.observe(place.plot);
@@ -1575,10 +1742,8 @@
             st.ok = st.opts.ok;
             st.items = [];
             st.notes = [];
-            if (st.opts.save && !st.tools && st.holder !== st.plot) {
-                var tools = doc.createElement("div");
-                tools.className = "djs-draw__tools";
-                tools.hidden = true;
+            st.frame = null;
+            if (st.opts.save && !st.saveButton && toolbar(st)) {
                 var button = doc.createElement("button");
                 button.type = "button";
                 button.className = "djs-draw__save";
@@ -1586,12 +1751,12 @@
                 button.addEventListener("click", function () {
                     save(st);
                 });
-                tools.appendChild(button);
-                st.holder.appendChild(tools);
-                st.tools = tools;
-            } else if (!st.opts.save && st.tools) {
-                st.tools.remove();
-                st.tools = null;
+                st.tools.appendChild(button);
+                st.saveButton = button;
+            } else if (!st.opts.save && st.saveButton) {
+                st.saveButton.remove();
+                st.saveButton = null;
+                trimTools(st);
             }
             schedule(st);
             return api(st);
@@ -1640,6 +1805,50 @@
         command("node", 2);
         command("terminal", 2);
         command("ground", 2);
+        command("dim", 4, true);
+        // Koerper im Raum (nur mit view, gezeichnet von djs-draw-3d.js)
+        command("box", 6);
+        command("cylinder", 5);
+        command("sphere", 4);
+        command("line3", 6);
+        command("text3", 3, true);
+        d.prism = function (points, opts) {
+            return points_(points, opts, "prism");
+        };
+        d.face = function (points, opts) {
+            try {
+                if (!st.ok || !Array.isArray(points) || points.length < 3 || points.length > 2000) return d;
+                var nums = [];
+                for (var i = 0; i < points.length; i++) {
+                    for (var k = 0; k < 3; k++) {
+                        var value = finite(points[i] && points[i][k]);
+                        if (value === null) return d;
+                        nums.push(value);
+                    }
+                }
+                push("face", nums, opts);
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
+        /** d.dim3([x, y, z], [x, y, z], "Text", opts) oder d.dim3(x1, y1, z1, x2, y2, z2, "Text", opts) */
+        d.dim3 = function (a, b) {
+            try {
+                if (!st.ok) return d;
+                var flatArgs = Array.isArray(a) && Array.isArray(b) ? a.slice(0, 3).concat(b.slice(0, 3), [].slice.call(arguments, 2)) : [].slice.call(arguments);
+                var nums = [];
+                for (var i = 0; i < 6; i++) {
+                    var value = finite(flatArgs[i]);
+                    if (value === null) return d;
+                    nums.push(value);
+                }
+                push("dim3", nums, flatArgs[7], String(flatArgs[6] == null ? "" : flatArgs[6]).slice(0, 200));
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
         d.part = function (type, x1, y1, x2, y2, opts) {
             try {
                 if (!st.ok) return d;
@@ -1695,6 +1904,7 @@
         d.clear = function () {
             st.items = [];
             st.notes = [];
+            st.frame = null;
             d.full = false;
             schedule(st);
             return d;
@@ -1773,6 +1983,12 @@
 
     window.djsDraw = {
         create: create,
+        /** Anmeldung des Zusatzes fuer Koerper im Raum (djs-draw-3d.js) */
+        _three: function (module) {
+            if (three || !module || typeof module.lower !== "function") return;
+            three = module;
+            redrawAll(false);
+        },
         refresh: function (el) {
             if (el && el.hasAttribute && el.hasAttribute("data-djs-draw")) fromData(el);
             else init();

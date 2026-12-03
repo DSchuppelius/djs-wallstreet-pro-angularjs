@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.9.3
+-   **Version:** 1.10.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -116,6 +116,54 @@ the fixed size. This happens automatically for every `<svg>` in `.djs-sb__out`; 
 with `window.djsDrawAuto = false` for a page or `<svg data-djs-adopt="off">` for one image. An
 image stays as it is if it contains something the area cannot draw or colors of its own (colors
 that carry meaning, such as the rings of a resistor).
+
+A dimension line between any two points, parallel to the measured distance:
+`d.dim(x1, y1, x2, y2, "3,61 m", { side: "above" })` (`above`, `below`, `left`, `right`).
+
+### Bodies in space
+
+With `view` the drawing area draws bodies in space. They are not rendered on a canvas of their
+own: for the direction of view they are turned into flat polygons, lines and texts, so they look
+and behave like every other sketch (fixed text size, colors of the theme, light and dark, print,
+"save as image"). The projection is parallel, without a vanishing point - lengths stay
+comparable. Axes: x to the right, y to the back, z up.
+
+    [djs-draw id="treppe" title="Stairs"]
+
+    var d = djsDraw.create("treppe", { view: "iso", rotate: true, maxWidth: 420, maxHeight: 320 });
+    d.box(0, 0, 0, 3, 2, 1.5, { fill: "primary" });              // x, y, z, width, depth, height
+    d.cylinder(4.5, 1, 0, 0.8, 2, { fill: "secondary" });        // centre of the base, radius, height
+    d.cylinder(0, 0, 1, 0.03, 0, { to: [2, 0, 2.4] });           // slanted, up to a point (handrail)
+    d.cylinder(6.8, 1, 0, 0.8, 1.6, { r2: 0 });                  // r2: radius at the other end, 0 = cone
+    d.sphere(8.8, 1, 0.8, 0.8);
+    d.prism([[0, 0], [3, 0], [3, 1.2], [1.5, 2.2], [0, 1.2]], { plane: "xz", from: 3.5, depth: 2.5 });
+    d.face([[0, 0, 2], [3, 0, 2], [1.5, 1, 3]], { fill: "warning" });
+    d.line3(0, 0, 0, 0, 0, 3, { dash: true });
+    d.text3(4.5, 1, 2, "Tank", { anchor: "middle", valign: "bottom" });
+    d.dim3([0, 0, 0], [3, 0, 0], "3,00 m", { dir: "-y" });
+
+| Option           | Meaning                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `view`           | `iso`, `dimetric`, `front`, `back`, `side` (from the right), `left`, `top` or `{ yaw: 30, pitch: 20 }` in degrees |
+| `rotate: true`   | the view can be turned: drag with the mouse (on a phone: swipe sideways), arrow keys; Home, a double click or "Reset" returns to the start. Scale and frame stay put while turning |
+| `hidden: "dash"` | hidden edges of all bodies dashed (also per body; `"none"` switches them off)         |
+
+`prism` pulls an outline along the third axis - `plane: "xy"` (floor plan), `"xz"` (front
+view) or `"yz"` (side view), from `from` over `depth`: roofs, profiles, L shapes, the notched
+stringer of a staircase. Options of the bodies: `fill` (a color name, `"none"` = edges only),
+`level` 1-4 (how strong the color is - faces are always opaque and shaded by their position),
+`glass: true` (see-through), `stroke`, `width`, `edges: false`, `order`. `dim3` moves its
+dimension line out in the direction `dir` (`"x"`, `"-x"`, `"y"`, `"-y"`, `"z"`, `"-z"` or
+`[dx, dy, dz]`), without it away from the middle of the drawing. The flat commands `rect`,
+`line`, `poly` and `text` lie on the floor (z = 0).
+
+Back faces are left out and the bodies are drawn from back to front. The order is right for
+bodies that do not run through each other; an outline with inward corners is split into simple
+parts for this by itself. Where the order is not clear (bodies stuck into each other), `order`
+helps: higher values are drawn later. The script for bodies (`assets/js/djs-draw-3d.js`) is
+only loaded on pages whose content names `view` or one of these commands; otherwise the drawing
+area fetches it when the first such drawing appears. Everything is described at the top of
+that file.
 
 Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
 6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute

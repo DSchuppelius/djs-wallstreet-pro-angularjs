@@ -1,5 +1,27 @@
 ### Versionhistory
 
+#### Version 1.10.0:
+    1. Drawing area: bodies in space. With the option view (iso, dimetric, front, back, side,
+       left, top or yaw/pitch in degrees) djsDraw draws boxes, cylinders (also slanted, cones
+       and truncated cones), spheres, extruded outlines (d.prism: roofs, profiles, notched
+       stair stringers), free faces, lines, texts and dimension lines in space (d.box,
+       d.cylinder, d.sphere, d.prism, d.face, d.line3, d.text3, d.dim3)
+       1. No canvas of its own: the bodies are turned into flat polygons and lines for the
+          direction of view, so text sizes, the colors of the theme, light and dark, print
+          and "save as image" work as for every sketch. Parallel projection - lengths stay
+          comparable
+       2. Faces are opaque and shaded by their position, back faces are left out, bodies are
+          drawn from back to front (an outline with inward corners is split into simple
+          parts for this). Options: glass, hidden edges dashed, edges only, order
+       3. rotate: true - the view can be turned by dragging (on a phone: swiping sideways),
+          with the arrow keys, and reset with Home, a double click or a button. Scale and
+          frame stay put while turning; the turned view is what gets printed and saved
+       4. The script for this (assets/js/djs-draw-3d.js) is only loaded on pages that name
+          view or one of the commands, and fetched on demand everywhere else. Filter
+          djs_draw_3d_needed
+    2. Drawing area: d.dim draws a dimension line between any two points, parallel to the
+       measured distance (so far only horizontal and vertical ones)
+
 #### Version 1.9.3:
     1. Sketches that were taken over (and every drawing with shrinkText): a centred label that
        stands in a filled area and is wider than it - the size of a narrow part in a cutting
