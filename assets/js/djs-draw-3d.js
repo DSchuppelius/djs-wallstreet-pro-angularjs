@@ -263,19 +263,25 @@
         var guard = count * count;
         while (left.length > 3 && guard-- > 0) {
             var cut = -1;
-            for (var k = 0; k < left.length && cut < 0; k++) {
-                var a = left[(k + left.length - 1) % left.length], b = left[k], c = left[(k + 1) % left.length];
-                var bend = turn(a, b, c);
-                if (bend < -tiny) continue; // einspringend: kein Ohr
-                var free = true;
-                for (var m = 0; m < left.length && free; m++) {
-                    var p = left[m];
-                    if (p === a || p === b || p === c) continue;
-                    if (turn(a, b, p) > tiny && turn(b, c, p) > tiny && turn(c, a, p) > tiny) free = false;
+            // 1. Ohr ohne Ecke innen oder auf dem Rand (gleiche Stufen: die inneren Ecken liegen auf
+            //    einer Linie), 2. nur innen frei, 3. Ecke auf einer Geraden entfernen. In dieser
+            //    Reihenfolge, damit jede Umrisskante in einem Dreieck bleibt - sonst fehlt ihre Seite.
+            for (var pass = 0; pass < 3 && cut < 0; pass++) {
+                var limit = pass ? tiny : -tiny;
+                for (var k = 0; k < left.length && cut < 0; k++) {
+                    var a = left[(k + left.length - 1) % left.length], b = left[k], c = left[(k + 1) % left.length];
+                    var bend = turn(a, b, c);
+                    if (pass < 2 ? bend <= tiny : bend < -tiny) continue; // einspringend oder gerade: kein Ohr
+                    var free = true;
+                    for (var m = 0; m < left.length && free; m++) {
+                        var p = left[m];
+                        if (p === a || p === b || p === c) continue;
+                        if (turn(a, b, p) > limit && turn(b, c, p) > limit && turn(c, a, p) > limit) free = false;
+                    }
+                    if (!free) continue;
+                    if (bend > tiny) out.push([a, b, c]);
+                    cut = k;
                 }
-                if (!free) continue;
-                if (bend > tiny) out.push([a, b, c]); // drei Punkte auf einer Linie: nur entfernen
-                cut = k;
             }
             if (cut < 0) return null;
             left.splice(cut, 1);

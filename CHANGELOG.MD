@@ -1,5 +1,11 @@
 ### Versionhistory
 
+#### Version 1.12.1:
+    1. Bodies in space: an outline with inward corners lost side faces and edges when
+       several of its corners lay on one line - typically a staircase with equal steps (all
+       inner corners on the pitch line) or a corner in the middle of a straight edge. The
+       outline is now split so that every edge of the outline stays the side of a part
+
 #### Version 1.12.0:
     1. Switch between views in the same place: a container with data-djs-switch shows one of
        its children marked with data-djs-switch-label and puts buttons with these labels
