@@ -2239,3 +2239,132 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", later);
     else later();
 })();
+
+/*
+ * Umschalter: mehrere Darstellungen am selben Platz, eine ist zu sehen - etwa die flache Skizze
+ * und der Koerper im Raum. Ohne eigenes Skript, nur ueber Attribute:
+ *
+ *   <div data-djs-switch="treppe">
+ *     <div data-djs-switch-label="2D"> ... Skizze ... </div>
+ *     <div data-djs-switch-label="3D"> ... Zeichenflaeche mit view ... </div>
+ *   </div>
+ *
+ * Ueber den Darstellungen erscheinen Knoepfe mit den Beschriftungen. Zu sehen ist zuerst die
+ * Darstellung mit data-djs-switch-active, sonst die erste. Der Wert von data-djs-switch ist ein
+ * Name: Die Wahl gilt fuer alle Umschalter dieses Namens auf der Seite und bleibt bestehen, wenn
+ * der Rechner seine Ausgabe neu aufbaut (bis zum Verlassen der Seite). Mit nur einer Darstellung
+ * gibt es keine Knoepfe. Gedruckt wird die sichtbare Darstellung.
+ *
+ * Neue Umschalter werden von selbst gefunden; djsDraw.switchViews(element) baut einen sofort.
+ */
+(function () {
+    "use strict";
+    if (!window.djsDraw || window.djsDraw.switchViews) return;
+
+    var doc = document;
+    var german = /^de/i.test(doc.documentElement.lang || "");
+    var chosen = {}; // Name -> gewaehlte Beschriftung
+
+    function panelsOf(box) {
+        return [].filter.call(box.children, function (child) {
+            return child.hasAttribute("data-djs-switch-label");
+        });
+    }
+
+    function show(box, label) {
+        var bar = box._djsSwitchBar;
+        panelsOf(box).forEach(function (panel) {
+            panel.hidden = panel.getAttribute("data-djs-switch-label") !== label;
+        });
+        if (bar) {
+            [].forEach.call(bar.children, function (button) {
+                button.setAttribute("aria-pressed", button.textContent === label ? "true" : "false");
+            });
+        }
+    }
+
+    function build(box) {
+        if (!box || !box.hasAttribute || !box.hasAttribute("data-djs-switch")) return;
+        var panels = panelsOf(box);
+        var labels = panels.map(function (panel) {
+            return panel.getAttribute("data-djs-switch-label");
+        });
+        var name = box.getAttribute("data-djs-switch") || "";
+        var want = name && chosen[name] !== undefined && labels.indexOf(chosen[name]) >= 0 ? chosen[name] : null;
+        var sign = labels.join("\n");
+        if (box._djsSwitchSign === sign && (!box._djsSwitchBar || box._djsSwitchBar.parentNode === box)) {
+            // schon gebaut: nur eine Wahl nachziehen, die an einem anderen Umschalter fiel
+            if (want && box._djsSwitchShown !== want) {
+                box._djsSwitchShown = want;
+                show(box, want);
+            }
+            return;
+        }
+        if (box._djsSwitchBar) box._djsSwitchBar.remove();
+        box._djsSwitchBar = null;
+        box._djsSwitchSign = sign;
+        if (panels.length < 2) {
+            panels.forEach(function (panel) {
+                panel.hidden = false;
+            });
+            return;
+        }
+        var bar = doc.createElement("div");
+        bar.className = "djs-switch";
+        bar.setAttribute("role", "group");
+        bar.setAttribute("aria-label", german ? "Darstellung" : "View");
+        labels.forEach(function (label) {
+            var button = doc.createElement("button");
+            button.type = "button";
+            button.className = "djs-draw__view";
+            button.textContent = label;
+            button.addEventListener("click", function () {
+                if (name) chosen[name] = label;
+                box._djsSwitchShown = label;
+                show(box, label);
+                if (name) scan(); // die anderen Umschalter dieses Namens folgen
+            });
+            bar.appendChild(button);
+        });
+        box.insertBefore(bar, box.firstChild);
+        box._djsSwitchBar = bar;
+        var first = want;
+        if (!first) {
+            panels.forEach(function (panel) {
+                if (!first && panel.hasAttribute("data-djs-switch-active")) first = panel.getAttribute("data-djs-switch-label");
+            });
+        }
+        box._djsSwitchShown = first || labels[0];
+        show(box, box._djsSwitchShown);
+    }
+
+    function scan() {
+        [].forEach.call(doc.querySelectorAll("[data-djs-switch]"), function (box) {
+            try {
+                build(box);
+            } catch (e) {
+                /* ohne Umschalter bleiben alle Darstellungen stehen */
+            }
+        });
+    }
+
+    window.djsDraw.switchViews = function (box) {
+        if (box) build(box);
+        else scan();
+    };
+
+    var pending = false;
+    function later() {
+        if (pending) return;
+        pending = true;
+        Promise.resolve().then(function () {
+            pending = false;
+            scan();
+        });
+    }
+    if (window.MutationObserver) {
+        new MutationObserver(later).observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-djs-switch", "data-djs-switch-label"] });
+    }
+    if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", later);
+    else later();
+})();

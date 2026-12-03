@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.11.0
+-   **Version:** 1.12.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -165,6 +165,23 @@ helps: higher values are drawn later. The script for bodies (`assets/js/djs-draw
 only loaded on pages whose content names `view` or one of these commands; otherwise the drawing
 area fetches it when the first such drawing appears. Everything is described at the top of
 that file.
+
+### Switching between views in the same place
+
+Several views can share one place, one of them is shown - for example the flat sketch and the
+body in space. Only attributes are needed:
+
+    <div data-djs-switch="stairs">
+        <div data-djs-switch-label="2D"> ... sketch ... </div>
+        <div data-djs-switch-label="3D"> ... drawing area with view ... </div>
+    </div>
+
+Buttons with the labels appear above the views. Shown first is the view with
+`data-djs-switch-active`, otherwise the first one. The value of `data-djs-switch` is a name:
+the choice applies to every switch of that name on the page and stays when a calculator
+rebuilds its output (until the page is left). With a single view there are no buttons; printed
+is the view that is shown. New switches are found by themselves, `djsDraw.switchViews(element)`
+builds one at once.
 
 Without a script of its own: `<div data-djs-draw='{"width":6,"height":2.4,"items":[["rect",0,0,
 6,2.4,{"fill":"primary"}],["dimH",0,6,2.4,"6,00 m"]]}'></div>` - redraws when the attribute
