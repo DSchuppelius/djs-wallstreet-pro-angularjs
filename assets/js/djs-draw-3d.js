@@ -21,6 +21,13 @@
  *       Umriss in einer Ebene ("xy" Grundriss, "xz" Ansicht von vorn, "yz" Ansicht von der
  *       Seite), ausgezogen entlang der dritten Achse von from ueber depth (Dach, Profil, L-Form)
  *   d.face([[x, y, z], ...], { fill: "secondary" });        // freie ebene Flaeche, beidseitig
+ *   d.mesh([[x, y, z], ...], [[0, 1, 2], ...], { fill: "primary" });
+ *       Netz aus Ecken und Flaechen (Nummern der Ecken, Dreiecke oder Vielecke), z. B. aus einer
+ *       STL-Datei. Geschlossen (jede Kante einmal hin und einmal zurueck) wird es ein Koerper:
+ *       Rueckseiten entfallen, Dreiecke einer ebenen Flaeche werden ein Vieleck ohne Fugen.
+ *       Offen (Gelaende, Haut) ist es von beiden Seiten zu sehen. Bis 30.000 Ecken und Flaechen.
+ *       Mehrere face() mit gleichen Optionen hintereinander, die eine geschlossene Huelle bilden
+ *       (STL Dreieck fuer Dreieck), werden ebenso ein Koerper - schneller und ohne Diagonalen.
  *   d.line3(x1, y1, z1, x2, y2, z2, { dash: true });
  *   d.text3(x, y, z, "Text", { anchor: "middle" });
  *   d.dim3([x1, y1, z1], [x2, y2, z2], "6,00 m", { dir: "-y", offset: 0 });
@@ -44,16 +51,33 @@
  * wischen), Pfeiltasten, Pos1 oder Doppelklick setzt zurueck. Massstab und Rahmen bleiben beim
  * Drehen stehen. Gedruckt und gespeichert wird die eingestellte Ansicht.
  *
+ * Wechsel der Ansicht (Knoepfe, Pfeiltasten, Zuruecksetzen) gleiten in etwa 0,3 s hinueber, der
+ * Rahmen mit - ausser bei "Bewegung reduzieren" im System, dann springt die Ansicht.
+ *
+ * fullscreen - mit rotate oder views steht in der Leiste "Vollbild": die Zeichnung fuellt dann
+ * den ganzen Bildschirm (auch ueber maxWidth/maxHeight hinaus), auf dem Handy laesst sie sich
+ * dort mit dem Finger auch kippen. Esc oder "Schliessen" stellt sie zurueck. fullscreen: false
+ * schaltet den Knopf ab.
+ *
+ * shadow: true - Schatten auf dem Boden (Licht fest im Raum, von links vorn oben). Was flach auf
+ * dem Boden liegt, liegt unter dem Schatten; Glas und Koerper mit shadow: false werfen keinen.
+ *
+ * behind - Masse (dim3) und Texte (text3, text), die hinter einem Koerper liegen: "faint" (blass,
+ * Vorgabe), "show" (wie die anderen) oder "hide" (weg). Auch je Mass oder Text als Option. Ein
+ * Text in einem Koerper gehoert zu ihm und bleibt sichtbar.
+ *
  * Optionen der Koerper: fill (Farbname, "none" = nur Kanten), level 1-4 (wie kraeftig die Farbe
  * ist - die Flaechen sind immer deckend und je nach Lage abgetoent), glass: true (durchsichtig),
  * stroke (Farbe der Kanten), width, edges: false (ohne Kanten), hidden: "dash" (verdeckte Kanten
  * gestrichelt; auch als Option von create fuer alle Koerper, "none" schaltet sie ab), order
- * (Zahl: hoehere Werte werden spaeter, also weiter vorn gezeichnet).
+ * (Zahl: hoehere Werte werden spaeter, also weiter vorn gezeichnet), shadow: false (wirft keinen
+ * Schatten).
  *
- * Verdeckung: Rueckseiten entfallen, die Koerper werden von hinten nach vorn gezeichnet. Die
- * Reihenfolge stimmt fuer Koerper, die sich nicht durchdringen; wo sie nicht eindeutig ist
- * (verschraenkte oder ineinander gesteckte Koerper), hilft order. Ein Profil mit einspringenden
- * Ecken (gezackte Treppenwange, L-Form) wird dafuer von selbst in einfache Teile zerlegt.
+ * Verdeckung: Rueckseiten entfallen, die Koerper werden von hinten nach vorn gezeichnet. Dafuer
+ * wird ein Profil mit einspringenden Ecken (gezackte Treppenwange, L-Form) von selbst in einfache
+ * Teile zerlegt, und Koerper, die ineinander stecken (Pfette im Sparren, gekreuzte Balken), werden
+ * an den Flaechen des anderen geschnitten. Durchsichtige Koerper (glass) bleiben ganz. Was auch
+ * damit nicht eindeutig ist (Koerper ganz in einem anderen), regelt order.
  */
 (function () {
     "use strict";
@@ -128,8 +152,9 @@
 
     /* ---- Koerper bauen (unabhaengig vom Blick, einmal je Befehlsliste) -------------- */
     /** Koerper aus Ecken und Flaechen. faces: Listen von Ecken-Nummern; outward: Flaechen sind
-     *  schon nach aussen gerichtet (sonst wird an der Mitte ausgerichtet - gewoelbte Koerper). */
-    function solid(points, faces, o, outward) {
+     *  schon nach aussen gerichtet (sonst wird an der Mitte ausgerichtet - gewoelbte Koerper);
+     *  open: offene Haut (Netz ohne Innen), von beiden Seiten zu sehen. */
+    function solid(points, faces, o, outward, open) {
         // gleiche Ecken zusammenlegen (Kegelspitze)
         var index = {};
         var verts = [];
@@ -191,7 +216,188 @@
         out.forEach(function (face, f) {
             if (face.tag !== undefined) byTag[face.tag] = f;
         });
-        return finish({ kind: "solid", verts: verts, faces: out, edges: list, edgeAt: edges, byTag: byTag, map: map, o: o }, true);
+        var unit = finish({ kind: "solid", verts: verts, faces: out, edges: list, edgeAt: edges, byTag: byTag, map: map, o: o }, !open);
+        if (open) unit.twoSided = true;
+        return unit;
+    }
+
+    /** Netz aus Ecken und Flaechen (mesh, STL) als ein Koerper. Geschlossen und einheitlich
+     *  umlaufend - jede Kante genau einmal in jeder Richtung -, wird es ein Koerper, dessen
+     *  Rueckseiten entfallen; sonst eine Haut, die von beiden Seiten zu sehen ist. Kanten in einer
+     *  Ebene (Diagonalen der Dreiecke) zeichnet solid() nicht. closedOnly: offene Netze ablehnen. */
+    function meshUnit(points, faces, o, closedOnly) {
+        // gleiche Ecken zusammenlegen: eine STL-Datei nennt jede Ecke je Dreieck neu. Gerundet
+        // relativ zur Groesse - berechnete Netze treffen sich sonst an der Naht nicht (sin 2π ≠ 0).
+        var size = 1e-9;
+        points.forEach(function (p) {
+            size = Math.max(size, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]));
+        });
+        var grid = size * 1e-9;
+        var index = {};
+        var verts = [];
+        var map = points.map(function (p) {
+            var key = Math.round(p[0] / grid) + "|" + Math.round(p[1] / grid) + "|" + Math.round(p[2] / grid);
+            if (index[key] === undefined) {
+                index[key] = verts.length;
+                verts.push(p);
+            }
+            return index[key];
+        });
+        var list = [];
+        faces.forEach(function (face) {
+            var idx = [];
+            face.forEach(function (i) {
+                var v = map[i];
+                if (v === undefined || (idx.length && idx[idx.length - 1] === v)) return;
+                idx.push(v);
+            });
+            if (idx.length > 1 && idx[0] === idx[idx.length - 1]) idx.pop();
+            if (idx.length >= 3 && normal(idx.map(function (i) { return verts[i]; }))) list.push(idx);
+        });
+        if (!list.length) return null;
+        var directed = {};
+        var closed = true;
+        list.forEach(function (idx) {
+            idx.forEach(function (a, k) {
+                var key = a + ">" + idx[(k + 1) % idx.length];
+                if (directed[key]) closed = false;
+                directed[key] = true;
+            });
+        });
+        if (closed) {
+            for (var key in directed) {
+                var ends = key.split(">");
+                if (!directed[ends[1] + ">" + ends[0]]) {
+                    closed = false;
+                    break;
+                }
+            }
+        }
+        if (!closed && closedOnly) return null;
+        if (closed) {
+            // nach aussen richten: der Rauminhalt (Spatprodukte) muss positiv sein
+            var volume6 = 0;
+            list.forEach(function (idx) {
+                var a = verts[idx[0]];
+                for (var i = 2; i < idx.length; i++) volume6 += dot(a, cross(verts[idx[i - 1]], verts[idx[i]]));
+            });
+            if (volume6 < 0) {
+                list.forEach(function (idx) {
+                    idx.reverse();
+                });
+            }
+            list = coplanar(verts, list);
+        }
+        return solid(verts, list, o, true, !closed);
+    }
+
+    /** Dreiecke einer ebenen Flaeche (Wuerfelseite aus zwei Dreiecken) zu einem Vieleck: keine
+     *  Fugen zwischen ihnen und weniger zu zeichnen. Nur wo der Rand ein einziger Umlauf ist. */
+    function coplanar(verts, list) {
+        var planes = list.map(function (idx) {
+            var n = normal(idx.map(function (i) { return verts[i]; }));
+            return { n: n, d: dot(n, verts[idx[0]]) };
+        });
+        var size = 1e-9;
+        verts.forEach(function (p) {
+            size = Math.max(size, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]));
+        });
+        var tol = size * 1e-6; // STL: Koordinaten mit float32-Genauigkeit
+        var parent = list.map(function (idx, f) { return f; });
+        function root(f) {
+            while (parent[f] !== f) f = parent[f] = parent[parent[f]];
+            return f;
+        }
+        var owner = {};
+        list.forEach(function (idx, f) {
+            idx.forEach(function (a, k) {
+                owner[a + ">" + idx[(k + 1) % idx.length]] = f;
+            });
+        });
+        var joined = false;
+        list.forEach(function (idx, f) {
+            idx.forEach(function (a, k) {
+                var g = owner[idx[(k + 1) % idx.length] + ">" + a];
+                if (g === undefined || g <= f) return;
+                var p = planes[f], q = planes[g];
+                if (dot(p.n, q.n) > 1 - 1e-9 && Math.abs(p.d - q.d) <= tol) {
+                    parent[root(g)] = root(f);
+                    joined = true;
+                }
+            });
+        });
+        if (!joined) return list;
+        var groups = {};
+        list.forEach(function (idx, f) {
+            var r = root(f);
+            (groups[r] || (groups[r] = [])).push(f);
+        });
+        var out = [];
+        Object.keys(groups).forEach(function (r) {
+            var members = groups[r];
+            if (members.length === 1) {
+                out.push(list[members[0]]);
+                return;
+            }
+            // Rand: Kanten, deren Gegenstueck nicht in der Gruppe liegt
+            var mine = {};
+            members.forEach(function (f) {
+                mine[f] = true;
+            });
+            var next = {};
+            var count = 0;
+            var clean = true;
+            members.forEach(function (f) {
+                var idx = list[f];
+                idx.forEach(function (a, k) {
+                    var b = idx[(k + 1) % idx.length];
+                    if (mine[owner[b + ">" + a]]) return;
+                    if (next[a] !== undefined) clean = false;
+                    next[a] = b;
+                    count++;
+                });
+            });
+            var loop = [];
+            if (clean && count) {
+                var start = +Object.keys(next)[0];
+                var at = start;
+                do {
+                    loop.push(at);
+                    at = next[at];
+                } while (at !== undefined && at !== start && loop.length <= count);
+                if (at !== start || loop.length !== count) clean = false;
+            }
+            if (clean && loop.length >= 3) out.push(loop);
+            else
+                members.forEach(function (f) {
+                    out.push(list[f]);
+                });
+        });
+        return out;
+    }
+
+    /** Folge von face() mit gleichen Optionen, die zusammen eine geschlossene Huelle bilden (STL
+     *  Dreieck fuer Dreieck): ein Koerper statt vieler Flaechen - schneller und ohne die Kanten
+     *  zwischen den Dreiecken einer Flaeche. Offen bleiben die Flaechen einzeln (null), ausser bei
+     *  sehr vielen: dann eine Haut, sonst dauert das Sortieren zu lange. */
+    function mergeFaces(run) {
+        var points = [];
+        var faces = [];
+        run.forEach(function (item) {
+            var n = item[1];
+            var face = [];
+            for (var i = 0; i + 2 < n.length; i += 3) face.push(points.push([n[i], n[i + 1], n[i + 2]]) - 1);
+            faces.push(face);
+        });
+        return meshUnit(points, faces, run[0][2] || {}, run.length < 200);
+    }
+
+    function optionKey(o) {
+        try {
+            return JSON.stringify(o || {});
+        } catch (e) {
+            return null;
+        }
     }
 
     /** Huelle, Mitte und die Ebenen, hinter denen der ganze Koerper liegt (zum Sortieren) */
@@ -212,17 +418,28 @@
         var size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-9);
         unit.tol = size * 1e-7;
         unit.planes = [];
-        (unit.faces || []).forEach(function (face) {
+        var faces = unit.faces || [];
+        if (faces.length * unit.verts.length > 4e6) {
+            // grosses Netz: jede Flaeche gegen jede Ecke waere zu langsam - die Huelle trennt auch
+            for (var k = 0; k < 3; k++) {
+                var n = [0, 0, 0];
+                n[k] = 1;
+                unit.planes.push({ n: n, d: max[k] });
+                unit.planes.push({ n: [-n[0], -n[1], -n[2]], d: -min[k] });
+            }
+            faces = [];
+        }
+        faces.forEach(function (face) {
             var behind = true;
-            var before = true;
-            for (var i = 0; i < unit.verts.length; i++) {
+            var before = !closed;
+            for (var i = 0; i < unit.verts.length && (behind || before); i++) {
                 var s = dot(face.n, unit.verts[i]) - face.d;
                 if (s > unit.tol) behind = false;
                 if (s < -unit.tol) before = false;
             }
             if (behind) unit.planes.push({ n: face.n, d: face.d });
             // eine einzelne Flaeche trennt nach beiden Seiten
-            if (!closed && before) unit.planes.push({ n: [-face.n[0], -face.n[1], -face.n[2]], d: -face.d });
+            if (before) unit.planes.push({ n: [-face.n[0], -face.n[1], -face.n[2]], d: -face.d });
         });
         var order = num(unit.o && unit.o.order, 0);
         unit.order = order;
@@ -440,6 +657,21 @@
             for (var i = 0; i < n.length; i += 3) points.push([n[i], n[i + 1], n[i + 2]]);
             return flatFace(points, o);
         },
+        // [Eckenzahl, x, y, z, ..., Flaechenzahl, n, i1..in, ...] (djs-draw.js d.mesh)
+        mesh: function (n, o) {
+            var at = 0;
+            var count = n[at++];
+            var points = [];
+            for (var i = 0; i < count; i++, at += 3) points.push([n[at], n[at + 1], n[at + 2]]);
+            var total = n[at++];
+            var faces = [];
+            for (var f = 0; f < total && at < n.length; f++) {
+                var k = n[at++];
+                faces.push(n.slice(at, at + k));
+                at += k;
+            }
+            return meshUnit(points, faces, o, false);
+        },
         line3: function (n, o) {
             return path([[n[0], n[1], n[2]], [n[3], n[4], n[5]]], o);
         },
@@ -473,23 +705,279 @@
         },
     };
 
+    /* ---- Durchdringungen aufloesen --------------------------------------------------- */
+    /** Gewoelbter Koerper als Zelle: Flaechen mit Herkunft (f: Flaeche des ganzen Koerpers, -1:
+     *  Schnittflaeche, wird nie gezeichnet) und die Kanten als Strecken. null: nicht gewoelbt. */
+    function cell(unit) {
+        var whole = unit.whole || unit;
+        var faces = [], segs = [];
+        function seg(edge) {
+            if (edge) segs.push({ p: whole.verts[edge.a], q: whole.verts[edge.b], edge: edge });
+        }
+        if (unit.kind === "solid") {
+            if (unit.planes.length !== unit.faces.length) return null;
+            faces = unit.faces.map(function (face, f) {
+                return { pts: face.idx.map(function (i) { return unit.verts[i]; }), n: face.n, f: f };
+            });
+            unit.edges.forEach(seg);
+        } else {
+            var own = ["cap0", "cap1"].concat(unit.sides);
+            faces = unit.faces.map(function (face) {
+                var f = -1;
+                own.forEach(function (tag) {
+                    var w = whole.faces[whole.byTag[tag]];
+                    if (w && dot(w.n, face.n) > 1 - 1e-9 && Math.abs(w.d - face.d) <= whole.tol * 10) f = whole.byTag[tag];
+                });
+                return { pts: face.idx.map(function (i) { return unit.verts[i]; }), n: face.n, f: f };
+            });
+            unit.sides.forEach(function (s) {
+                var t = (s + 1) % unit.count, count = unit.count;
+                [[s, t], [count + s, count + t], [s, count + s], [t, count + t]].forEach(function (pair) {
+                    var a = whole.map[pair[0]], b = whole.map[pair[1]];
+                    seg(whole.edgeAt[a < b ? a + "-" + b : b + "-" + a]);
+                });
+            });
+        }
+        return shape(faces, segs, whole, unit.seq);
+    }
+
+    function shape(faces, segs, whole, seq) {
+        var verts = [];
+        var list = faces.map(function (face) {
+            var idx = face.pts.map(function (p) { return verts.push(p) - 1; });
+            return { idx: idx, n: face.n, d: dot(face.n, face.pts[0]), f: face.f };
+        });
+        var unit = finish({ kind: "cell", verts: verts, faces: list, segs: segs, whole: whole, o: whole.o }, true);
+        unit.seq = seq;
+        return unit;
+    }
+
+    function volume(unit) {
+        var sum = 0;
+        unit.faces.forEach(function (face) {
+            var a = unit.verts[face.idx[0]];
+            for (var i = 2; i < face.idx.length; i++) {
+                var b = unit.verts[face.idx[i - 1]], c = unit.verts[face.idx[i]];
+                var n = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+                sum += Math.abs(dot(n, [a[0] - unit.c[0], a[1] - unit.c[1], a[2] - unit.c[2]])) / 6;
+            }
+        });
+        return sum;
+    }
+
+    /** Zelle an einer Ebene zerschneiden: [innen, aussen] oder null (Ebene geht vorbei) */
+    function cut(unit, plane) {
+        var eps = unit.tol * 4;
+        var lo = Infinity, hi = -Infinity;
+        unit.verts.forEach(function (p) {
+            var s = dot(plane.n, p) - plane.d;
+            if (s < lo) lo = s;
+            if (s > hi) hi = s;
+        });
+        if (lo > -eps || hi < eps) return null;
+        var halves = [[], []];
+        var rim = [];
+        unit.faces.forEach(function (face) {
+            var both = [[], []];
+            face.idx.forEach(function (i, k) {
+                var p = unit.verts[i], q = unit.verts[face.idx[(k + 1) % face.idx.length]];
+                var s = dot(plane.n, p) - plane.d, t = dot(plane.n, q) - plane.d;
+                if (Math.abs(s) <= eps) {
+                    both[0].push(p);
+                    both[1].push(p);
+                    rim.push(p);
+                } else both[s < 0 ? 0 : 1].push(p);
+                if ((s < -eps && t > eps) || (s > eps && t < -eps)) {
+                    var x = mix(p, q, s / (s - t));
+                    both[0].push(x);
+                    both[1].push(x);
+                    rim.push(x);
+                }
+            });
+            both.forEach(function (pts, side) {
+                if (pts.length > 2 && normal(pts)) halves[side].push({ pts: pts, n: face.n, f: face.f });
+            });
+        });
+        // Schnittflaeche: Randpunkte im Kreis geordnet
+        var pts = [];
+        rim.forEach(function (p) {
+            var fresh = pts.every(function (q) {
+                return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) > eps;
+            });
+            if (fresh) pts.push(p);
+        });
+        if (pts.length < 3) return null;
+        var m = [0, 0, 0];
+        pts.forEach(function (p) {
+            for (var k = 0; k < 3; k++) m[k] += p[k] / pts.length;
+        });
+        var e = cross(plane.n, Math.abs(plane.n[0]) < 0.7 ? [1, 0, 0] : [0, 1, 0]);
+        var g = cross(plane.n, e);
+        pts.sort(function (p, q) {
+            var a = [p[0] - m[0], p[1] - m[1], p[2] - m[2]], b = [q[0] - m[0], q[1] - m[1], q[2] - m[2]];
+            return Math.atan2(dot(a, g), dot(a, e)) - Math.atan2(dot(b, g), dot(b, e));
+        });
+        halves[0].push({ pts: pts, n: plane.n, f: -1 });
+        halves[1].push({ pts: pts.slice().reverse(), n: [-plane.n[0], -plane.n[1], -plane.n[2]], f: -1 });
+        var lines = [[], []];
+        unit.segs.forEach(function (line) {
+            var s = dot(plane.n, line.p) - plane.d, t = dot(plane.n, line.q) - plane.d;
+            if (s <= eps && t <= eps) lines[0].push(line);
+            if (s >= -eps && t >= -eps) lines[1].push(line);
+            if ((s < -eps && t > eps) || (s > eps && t < -eps)) {
+                var x = mix(line.p, line.q, s / (s - t));
+                lines[s < 0 ? 0 : 1].push({ p: line.p, q: x, edge: line.edge });
+                lines[s < 0 ? 1 : 0].push({ p: x, q: line.q, edge: line.edge });
+            }
+        });
+        if (halves[0].length < 4 || halves[1].length < 4) return null;
+        return [shape(halves[0], lines[0], unit.whole, unit.seq), shape(halves[1], lines[1], unit.whole, unit.seq)];
+    }
+
+    function within(a, b) {
+        return a.verts.every(function (p) {
+            return b.planes.every(function (plane) { return dot(plane.n, p) - plane.d <= b.tol * 10; });
+        });
+    }
+
+    /** Koerper, die ineinander stecken, so zerschneiden, dass sich keine zwei mehr durchdringen */
+    function resolve(units) {
+        var size = 0;
+        units.forEach(function (unit) {
+            for (var k = 0; k < 3; k++) size = Math.max(size, unit.max[k] - unit.min[k]);
+        });
+        var least = size * 5e-3; // flacher ineinander: die Richtung genuegt (nearly)
+        var no = 0;
+        units.forEach(function (unit) { unit.no = no++; });
+        var groups = units.map(function (unit) { return [unit]; });
+        function able(unit) {
+            return (unit.kind === "solid" || unit.kind === "part") && !unit.twoSided && !unit.o.glass && unit.o.fill !== "none";
+        }
+        function apart(a, b) {
+            for (var k = 0; k < 3; k++) {
+                if (a.max[k] <= b.min[k] + least || b.max[k] <= a.min[k] + least) return true;
+            }
+            return gaps(a, b)[0].gap >= -least;
+        }
+        function extent(unit) {
+            return Math.max(unit.max[0] - unit.min[0], unit.max[1] - unit.min[1], unit.max[2] - unit.min[2]);
+        }
+        // kurze Stuecke an einer Kreuzung: auch hier genuegt die Richtung
+        function enough(a, b) {
+            var best = gaps(a, b)[0];
+            return best.part <= 0.65 && Math.min(extent(a), extent(b)) <= -best.gap * 5;
+        }
+        var budget = 900;
+        for (var i = 0; i < units.length; i++) {
+            if (!able(units[i])) continue;
+            for (var j = i + 1; j < units.length; j++) {
+                if (!able(units[j]) || units[i].order !== units[j].order) continue;
+                if (units[i].whole && units[i].whole === units[j].whole) continue;
+                if (apart(units[i], units[j])) continue;
+                separate(i, j);
+            }
+        }
+        function separate(i, j) {
+            var todo = [];
+            groups[i].forEach(function (a) {
+                groups[j].forEach(function (b) { todo.push([a, b]); });
+            });
+            var rounds = 60;
+            var cuts = 3;
+            while (todo.length && budget > 0 && rounds-- > 0) {
+                var pair = todo.shift();
+                var a = pair[0], b = pair[1];
+                if (groups[i].indexOf(a) < 0 || groups[j].indexOf(b) < 0 || apart(a, b) || enough(a, b)) continue;
+                var ca = a.kind === "cell" ? a : cell(a), cb = b.kind === "cell" ? b : cell(b);
+                if (!ca || !cb) continue;
+                if (within(ca, cb)) {
+                    groups[i].splice(groups[i].indexOf(a), 1);
+                    continue;
+                }
+                if (within(cb, ca)) {
+                    groups[j].splice(groups[j].indexOf(b), 1);
+                    continue;
+                }
+                var best = null;
+                [[ca, cb, i], [cb, ca, j]].forEach(function (way) {
+                    var all = volume(way[0]);
+                    way[1].planes.forEach(function (plane) {
+                        var two = cut(way[0], plane);
+                        if (!two) return;
+                        var rest = all > 0 ? volume(two[0]) / all : 1;
+                        if (!best || rest < best.rest) best = { rest: rest, two: two, group: way[2] };
+                    });
+                });
+                if (!best || best.rest > 0.7) continue;
+                if (--cuts < 0) return;
+                budget--;
+                var group = groups[best.group], old = best.group === i ? a : b, other = best.group === i ? b : a;
+                best.two.forEach(function (unit) { unit.no = no++; });
+                group.splice(group.indexOf(old), 1, best.two[0], best.two[1]);
+                todo.forEach(function (later) {
+                    if (later[0] === old || later[1] === old) later.stale = true;
+                });
+                // die Teile gegen alle, gegen die das Stueck noch zu pruefen war
+                var rest = todo.filter(function (later) { return !later.stale; });
+                todo.forEach(function (later) {
+                    if (!later.stale) return;
+                    best.two.forEach(function (unit) { rest.push(best.group === i ? [unit, later[1]] : [later[0], unit]); });
+                });
+                todo = rest;
+                todo.unshift(best.group === i ? [best.two[0], other] : [other, best.two[0]]);
+            }
+        }
+        var out = [];
+        groups.forEach(function (group) {
+            group.forEach(function (unit) { out.push(unit); });
+        });
+        return out;
+    }
+
     function geometry(st) {
         var geo = st.geo;
-        if (geo && geo.items === st.items && geo.count === st.items.length) return geo;
+        var shadowed = !!st.opts.shadow;
+        if (geo && geo.items === st.items && geo.count === st.items.length && geo.shadowed === shadowed) return geo;
         var units = [];
-        st.items.forEach(function (item, i) {
+        var items = st.items;
+        var tried = 0;
+        function add(built, i) {
+            (Array.isArray(built) ? built : built ? [built] : []).forEach(function (unit) {
+                unit.seq = i;
+                unit.no = units.length;
+                units.push(unit);
+            });
+        }
+        for (var i = 0; i < items.length; i++) {
+            var item = items[i];
             var build = BUILD[item[0]];
-            if (!build) return;
+            if (!build) continue;
+            // eine Folge von face() mit gleichen Optionen (STL Dreieck fuer Dreieck): als ein Koerper
+            if (item[0] === "face" && i >= tried) {
+                var key = optionKey(item[2]);
+                var end = i + 1;
+                while (key !== null && end < items.length && items[end][0] === "face" && optionKey(items[end][2]) === key) end++;
+                if (end - i >= 4) {
+                    var merged = null;
+                    try {
+                        merged = mergeFaces(items.slice(i, end));
+                    } catch (e) {
+                        merged = null;
+                    }
+                    if (merged) {
+                        add(merged, i);
+                        i = end - 1;
+                        continue;
+                    }
+                }
+                tried = end; // die Flaechen dieser Folge bleiben einzeln
+            }
             try {
-                var built = build(item[1], item[2] || {}, item[3]);
-                (Array.isArray(built) ? built : built ? [built] : []).forEach(function (unit) {
-                    unit.seq = i;
-                    units.push(unit);
-                });
+                add(build(item[1], item[2] || {}, item[3]), i);
             } catch (e) {
                 /* ein einzelner Koerper darf die Zeichnung nicht anhalten */
             }
-        });
+        }
         // Ausdehnung fuer die drehbare Ansicht: Achse durch die Mitte, groesster Abstand davon
         var min = [Infinity, Infinity, Infinity];
         var max = [-Infinity, -Infinity, -Infinity];
@@ -507,8 +995,75 @@
                 if (away > reach) reach = away;
             });
         });
-        st.geo = { items: st.items, count: st.items.length, units: units, center: center, reach: reach, rise: units.length ? max[2] - min[2] : 0 };
+        try {
+            units = resolve(units);
+        } catch (e) {
+            /* dann bleibt es bei den ganzen Koerpern */
+        }
+        var shadow = shadowed ? drops(units) : null;
+        (shadow || []).forEach(function (ring) {
+            ring.forEach(function (p) {
+                var away = Math.sqrt((p[0] - center[0]) * (p[0] - center[0]) + (p[1] - center[1]) * (p[1] - center[1]));
+                if (away > reach) reach = away;
+            });
+        });
+        st.geo = { items: st.items, count: st.items.length, units: units, center: center, reach: reach, rise: units.length ? max[2] - min[2] : 0, shadowed: shadowed, shadow: shadow };
         return st.geo;
+    }
+
+    /** Schatten auf dem Boden (die tiefste Stelle der Koerper), Licht von links vorn oben und fest
+     *  im Raum: je Koerper die Huelle seiner Ecken, entlang des Lichts auf den Boden gelegt. Was
+     *  flach auf dem Boden liegt, bekommt ground - es wird vor dem Schatten gezeichnet. */
+    function drops(units) {
+        var floor = Infinity;
+        var span = 1e-9;
+        units.forEach(function (unit) {
+            if (unit.kind === "label" || unit.kind === "dim") return;
+            if (unit.min[2] < floor) floor = unit.min[2];
+            for (var k = 0; k < 3; k++) span = Math.max(span, unit.max[k] - unit.min[k]);
+        });
+        var rings = [];
+        if (floor === Infinity) return rings;
+        var SUN = [0.35, 0.25]; // Versatz des Schattens je Hoehe ueber dem Boden
+        var toLight = [-SUN[0], -SUN[1], 1];
+        var tl = Math.sqrt(dot(toLight, toLight));
+        toLight = [toLight[0] / tl, toLight[1] / tl, toLight[2] / tl];
+        var e1 = cross(toLight, [0, 0, 1]);
+        var el = Math.sqrt(dot(e1, e1));
+        e1 = [e1[0] / el, e1[1] / el, e1[2] / el];
+        var e2 = cross(toLight, e1);
+        units.forEach(function (unit) {
+            if (unit.kind === "label" || unit.kind === "dim") return;
+            if (unit.max[2] - floor <= span * 1e-6) {
+                unit.ground = true;
+                return;
+            }
+            var uo = (unit.whole || unit).o;
+            if (unit.kind === "line" || uo.glass || uo.shadow === false || uo.fill === "none") return;
+            var pts = unit.verts;
+            if (unit.kind === "sphere") {
+                // Kugel: der Kreis quer zum Licht wirft den Schatten
+                pts = [];
+                for (var i = 0; i < 24; i++) {
+                    var a = (2 * Math.PI * i) / 24, ca = Math.cos(a) * unit.r, sa = Math.sin(a) * unit.r;
+                    pts.push([unit.c[0] + e1[0] * ca + e2[0] * sa, unit.c[1] + e1[1] * ca + e2[1] * sa, unit.c[2] + e1[2] * ca + e2[2] * sa]);
+                }
+            }
+            var ring = hull(
+                pts.map(function (p) {
+                    var h = p[2] - floor;
+                    return [p[0] + SUN[0] * h, p[1] + SUN[1] * h];
+                })
+            );
+            if (ring.length > 2) {
+                rings.push(
+                    ring.map(function (q) {
+                        return [q[0], q[1], floor];
+                    })
+                );
+            }
+        });
+        return rings;
     }
 
     /* ---- Blick ------------------------------------------------------------------- */
@@ -524,6 +1079,7 @@
         var key = home.yaw + "/" + home.pitch;
         // dieselbe Ausgangsansicht nach einem neuen Rechenlauf: die gedrehte Ansicht bleibt
         if (st.viewKey !== key || !st.view || !(st.opts.rotate || st.opts.views)) {
+            if (st.motion) st.motion.stop();
             st.viewKey = key;
             st.view = { yaw: home.yaw, pitch: home.pitch };
             st.tight = false;
@@ -535,22 +1091,119 @@
     /* ---- Reihenfolge: von hinten nach vorn ----------------------------------------- */
     /** 1: a liegt hinter b (a zuerst zeichnen), -1: umgekehrt, 0: keine Aussage / egal */
     function behind(a, b, V) {
-        var k, s, tol = Math.max(a.tol, b.tol);
+        var tol = Math.max(a.tol, b.tol);
         // Huellen entlang einer Achse getrennt
-        for (k = 0; k < 3; k++) {
-            if (a.max[k] <= b.min[k] + tol) {
-                s = V[k];
-                if (Math.abs(s) > 1e-6) return s > 0 ? 1 : -1;
-            } else if (b.max[k] <= a.min[k] + tol) {
-                s = V[k];
-                if (Math.abs(s) > 1e-6) return s > 0 ? -1 : 1;
-            }
+        for (var k = 0; k < 3; k++) {
+            if (Math.abs(V[k]) <= 1e-6) continue;
+            if (a.max[k] <= b.min[k] + tol) return V[k] > 0 ? 1 : -1;
+            if (b.max[k] <= a.min[k] + tol) return V[k] > 0 ? -1 : 1;
         }
         // eine Flaeche des einen Koerpers trennt beide
-        var found = split(a, b, V, tol);
-        if (found) return found;
-        found = split(b, a, V, tol);
-        return found ? -found : 0;
+        var list = parting(a, b, tol);
+        for (var i = 0; i < list.length; i++) {
+            var s = dot(list[i], V);
+            if (Math.abs(s) > 1e-6) return s > 0 ? 1 : -1; // b auf der Seite des Betrachters: a dahinter
+        }
+        return nearly(a, b, V, tol);
+    }
+
+    /** Normalen der Flaechen, die zwei Koerper sauber trennen (von a nach b). Haengt nicht vom Blick
+     *  ab - wird je Paar gemerkt. */
+    function parting(a, b, tol) {
+        var memo = a.parting || (a.parting = {});
+        if (memo[b.no]) return memo[b.no];
+        var list = [];
+        function split(from, other, sign) {
+            from.planes.forEach(function (plane) {
+                for (var j = 0; j < other.verts.length; j++) {
+                    if (dot(plane.n, other.verts[j]) - plane.d < -tol) return;
+                }
+                list.push([plane.n[0] * sign, plane.n[1] * sign, plane.n[2] * sign]);
+            });
+        }
+        split(a, b, 1);
+        split(b, a, -1);
+        return (memo[b.no] = list);
+    }
+
+    /** Richtungen der laengsten Kanten (hoechstens sechs) */
+    function directions(unit) {
+        if (unit.dirs) return unit.dirs;
+        var list = [];
+        (unit.faces || []).forEach(function (face) {
+            face.idx.forEach(function (i, k) {
+                var p = unit.verts[i], q = unit.verts[face.idx[(k + 1) % face.idx.length]];
+                var d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                var l = Math.sqrt(dot(d, d));
+                if (l > 0) list.push([[d[0] / l, d[1] / l, d[2] / l], l]);
+            });
+        });
+        list.sort(function (x, y) { return y[1] - x[1]; });
+        unit.dirs = [];
+        for (var i = 0; i < list.length && unit.dirs.length < 6; i++) {
+            var fresh = unit.dirs.every(function (d) { return Math.abs(dot(d, list[i][0])) < 0.999; });
+            if (fresh) unit.dirs.push(list[i][0]);
+        }
+        return unit.dirs;
+    }
+
+    /** Die Richtungen, in denen sich zwei Koerper am wenigsten ueberdecken, beste zuerst:
+     *  { n: zeigt von a nach b, gap: Luft (negativ: so tief stecken sie ineinander), part: Anteil
+     *  daran an der Dicke des duenneren }. Haengt nicht vom Blick ab - wird je Paar gemerkt. */
+    function gaps(a, b) {
+        var memo = a.gaps || (a.gaps = {});
+        if (memo[b.no]) return memo[b.no];
+        var list = [];
+        function span(unit, n) {
+            var lo = Infinity, hi = -Infinity;
+            unit.verts.forEach(function (p) {
+                var v = dot(n, p);
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            });
+            return unit.r && unit.kind === "sphere" ? [dot(n, unit.c) - unit.r, dot(n, unit.c) + unit.r] : [lo, hi];
+        }
+        function test(n) {
+            var p = span(a, n), q = span(b, n);
+            var ahead = q[0] - p[1], back = p[0] - q[1];
+            var gap = Math.max(ahead, back);
+            var thin = Math.min(p[1] - p[0], q[1] - q[0]);
+            if (thin < a.tol + b.tol) thin = Math.max(p[1] - p[0], q[1] - q[0]); // freie Flaeche
+            list.push({ n: ahead >= back ? n : [-n[0], -n[1], -n[2]], gap: gap, part: gap >= 0 ? 0 : thin > 0 ? -gap / thin : 1 });
+        }
+        test([1, 0, 0]);
+        test([0, 1, 0]);
+        test([0, 0, 1]);
+        [a, b].forEach(function (unit) {
+            unit.planes.forEach(function (plane) { test(plane.n); });
+        });
+        directions(a).forEach(function (d) {
+            directions(b).forEach(function (e) {
+                var n = cross(d, e);
+                var l = Math.sqrt(dot(n, n));
+                if (l > 0.02) test([n[0] / l, n[1] / l, n[2] / l]);
+            });
+        });
+        list.sort(function (x, y) { return y.gap - x.gap; });
+        return (memo[b.no] = list.slice(0, 12));
+    }
+
+    /** Koerper, die nur ueber Kanten getrennt sind oder leicht ineinander stecken (Sparren auf der
+     *  Wand, gekreuzte Balken): die Richtung mit der geringsten Ueberdeckung entscheidet. */
+    function nearly(a, b, V, tol) {
+        if (a.kind === "line" || b.kind === "line") return 0;
+        var list = gaps(a, b);
+        for (var i = 0; i < list.length; i++) {
+            var s = dot(list[i].n, V);
+            // sauber getrennt und von der Seite gesehen: die Bilder liegen nebeneinander
+            if (Math.abs(s) < 1e-3) {
+                if (list[i].gap >= -tol) return 0;
+                continue;
+            }
+            if (list[i].part > 0.75) return 0;
+            return s > 0 ? 1 : -1; // b liegt zum Betrachter hin: a dahinter
+        }
+        return 0;
     }
 
     function split(a, b, V, tol) {
@@ -570,13 +1223,66 @@
         return 0;
     }
 
+    /** Umriss eines Koerpers im Bild (gewoelbte Huelle, gegen den Uhrzeigersinn) */
+    function outline(unit) {
+        return hull(unit.flat);
+    }
+
+    /** gewoelbte Huelle von Punkten in der Ebene, gegen den Uhrzeigersinn */
+    function hull(points) {
+        var pts = points.slice().sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+        if (pts.length < 3) return pts;
+        function half(list) {
+            var out = [];
+            list.forEach(function (p) {
+                while (out.length > 1) {
+                    var a = out[out.length - 2], b = out[out.length - 1];
+                    if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+                    out.pop();
+                }
+                out.push(p);
+            });
+            out.pop();
+            return out;
+        }
+        return half(pts).concat(half(pts.reverse()));
+    }
+
+    /** Ueberdecken sich zwei Umrisse wirklich? Nur die Rechtecke zu vergleichen, ergibt bei schraegen
+     *  Teilen (Sparren, Wangen) Reihenfolgen, die es nicht gibt - und daraus Kreise. */
+    function covers(a, b) {
+        if (a.kind === "sphere" || b.kind === "sphere") return true;
+        var p = a.outline, q = b.outline;
+        var eps = Math.min(Math.max(a.box[2] - a.box[0], a.box[3] - a.box[1]), Math.max(b.box[2] - b.box[0], b.box[3] - b.box[1])) * 1e-6;
+        function parted(list, other) {
+            for (var i = 0; i < list.length; i++) {
+                var s = list[i], t = list[(i + 1) % list.length];
+                var nx = t[1] - s[1], ny = s[0] - t[0];
+                var l = Math.sqrt(nx * nx + ny * ny);
+                if (l < 1e-12) continue;
+                var min = Infinity, max = -Infinity;
+                for (var k = 0; k < other.length; k++) {
+                    var v = ((other[k][0] - s[0]) * nx + (other[k][1] - s[1]) * ny) / l;
+                    if (v < min) min = v;
+                    if (v > max) max = v;
+                }
+                if (min >= -eps || (list.length === 2 && max <= eps)) return true;
+            }
+            return false;
+        }
+        return !parted(p, q) && !parted(q, p);
+    }
+
     function sorted(units, V) {
         var count = units.length;
         var after = []; // after[i] = Koerper, die erst nach i gezeichnet werden duerfen
+        var ahead = []; // ahead[i] = Koerper, die vor i gezeichnet sein muessen
         var waits = [];
         var i, j;
         for (i = 0; i < count; i++) {
+            units[i].outline = units[i].kind === "sphere" ? null : outline(units[i]);
             after.push([]);
+            ahead.push([]);
             waits.push(0);
         }
         for (i = 0; i < count; i++) {
@@ -585,19 +1291,40 @@
                 if (a.order !== b.order) continue;
                 // nur wo sich die Bilder ueberdecken
                 if (a.box[0] >= b.box[2] || b.box[0] >= a.box[2] || a.box[1] >= b.box[3] || b.box[1] >= a.box[3]) continue;
+                if (!covers(a, b)) continue;
                 var rel = behind(a, b, V);
                 if (rel > 0) {
                     after[i].push(j);
+                    ahead[j].push(i);
                     waits[j]++;
                 } else if (rel < 0) {
                     after[j].push(i);
+                    ahead[i].push(j);
                     waits[i]++;
                 }
             }
         }
-        var done = [];
         var used = [];
         var out = [];
+        // Kreis (verschraenkte Koerper): den Vorgaengern nachgehen, bis er geschlossen ist, und daraus
+        // den hintersten nehmen
+        function loosen(at) {
+            var way = [];
+            while (way.indexOf(at) < 0) {
+                way.push(at);
+                var back = -1;
+                ahead[at].forEach(function (k) {
+                    if (!used[k] && (back < 0 || units[k].depth < units[back].depth)) back = k;
+                });
+                if (back < 0) return at;
+                at = back;
+            }
+            var first = at;
+            way.slice(way.indexOf(at)).forEach(function (k) {
+                if (units[k].depth < units[first].depth) first = k;
+            });
+            return first;
+        }
         for (var step = 0; step < count; step++) {
             var pick = -1;
             var blocked = -1;
@@ -614,10 +1341,8 @@
                 if (!waits[i] && better(pick)) pick = i;
                 if (better(blocked)) blocked = i;
             }
-            // Kreis (verschraenkte Koerper) oder niedrigere Ebene: der hinterste freie bzw. ueberhaupt
-            if (pick < 0 || units[blocked].order < units[pick].order) pick = blocked;
+            if (pick < 0 || units[blocked].order < units[pick].order) pick = loosen(blocked);
             used[pick] = true;
-            done.push(pick);
             out.push(units[pick]);
             after[pick].forEach(function (k) {
                 waits[k]--;
@@ -716,12 +1441,13 @@
         }
 
         /** Kante eines Koerpers: sichtbar (in visible sammeln), verdeckt (gestrichelt) oder keine */
-        function edgeLine(unit, edge, front, hidden, style, visible) {
+        function edgeLine(unit, edge, front, hidden, style, visible, from, to) {
             var seen = 0;
             edge.f.forEach(function (f) {
                 if (front[f]) seen++;
             });
-            var line = [unit.flat[edge.a][0], unit.flat[edge.a][1], unit.flat[edge.b][0], unit.flat[edge.b][1]];
+            var start = from || unit.flat[edge.a], stop = to || unit.flat[edge.b];
+            var line = [start[0], start[1], stop[0], stop[1]];
             if (!seen) {
                 // verdeckt; innerhalb einer Rundung gibt es keine Kante
                 if (hidden === "dash" && !edge.soft) items.push(["line", line, { stroke: style.stroke === "ink" ? "muted" : style.stroke, width: 0.75, dash: "3 3" }]);
@@ -769,12 +1495,37 @@
                     items.push(["line", line, style]);
                 });
             },
+            /** Stueck eines zerschnittenen Koerpers: was von dessen Flaechen und Kanten uebrig ist */
+            cell: function (unit) {
+                var whole = unit.whole;
+                var uo = whole.o;
+                var base = tone(whole);
+                var hidden = hiddenMode(uo, base);
+                var front = whole.front || (whole.front = facing(whole));
+                unit.faces.forEach(function (face) {
+                    if (base && front[face.f]) items.push(["poly", nums(unit, face.idx), fillStyle(shade(base, whole.faces[face.f].n), false)]);
+                });
+                if (uo.edges === false) return;
+                var style = edgeStyle(whole);
+                var visible = [];
+                unit.segs.forEach(function (seg) {
+                    edgeLine(whole, seg.edge, front, hidden, style, visible, flatten(seg.p), flatten(seg.q));
+                });
+                visible.forEach(function (line) {
+                    items.push(["line", line, style]);
+                });
+            },
             solid: function (unit) {
                 var uo = unit.o;
                 var base = tone(unit);
                 var glass = !!uo.glass && base;
                 var hidden = hiddenMode(uo, base);
-                var front = facing(unit);
+                // offene Haut (Netz): jede Flaeche ist von vorn oder hinten zu sehen
+                var front = unit.twoSided
+                    ? unit.faces.map(function () {
+                          return true;
+                      })
+                    : facing(unit);
                 if (base) {
                     var order = [];
                     unit.faces.forEach(function (face, f) {
@@ -787,7 +1538,8 @@
                     });
                     order.forEach(function (f) {
                         var face = unit.faces[f];
-                        items.push(["poly", nums(unit, face.idx), fillStyle(shade(base, face.n), glass)]);
+                        var n = unit.twoSided && dot(face.n, V) < 0 ? [-face.n[0], -face.n[1], -face.n[2]] : face.n;
+                        items.push(["poly", nums(unit, face.idx), fillStyle(shade(base, n), glass)]);
                     });
                 }
                 if (uo.edges === false) return;
@@ -841,19 +1593,138 @@
         geo.units.forEach(function (unit) {
             (unit.kind === "label" || unit.kind === "dim" ? top : bodies).push(unit);
         });
-        sorted(bodies, V).forEach(function (unit) {
+        function paint(unit) {
             try {
                 DRAW[unit.kind](unit);
             } catch (e) {
                 /* s. o. */
             }
+        }
+        // Schatten auf dem Boden: nur von oben gesehen. Was flach auf dem Boden liegt, kommt zuerst,
+        // dann der Schatten, dann der Rest - so faellt er auf den Boden, nie auf einen Koerper.
+        var shadow = o.shadow && view.pitch > 0.5 && geo.shadow && geo.shadow.length ? geo.shadow : null;
+        var later = [];
+        sorted(bodies, V).forEach(function (unit) {
+            if (shadow && !unit.ground) later.push(unit);
+            else paint(unit);
         });
+        if (shadow) {
+            var ring = [];
+            var counts = [];
+            shadow.forEach(function (list) {
+                list.forEach(function (p) {
+                    var f = flatten(p);
+                    ring.push(f[0], f[1]);
+                    if (f[0] < bounds[0]) bounds[0] = f[0];
+                    if (f[1] < bounds[1]) bounds[1] = f[1];
+                    if (f[0] > bounds[2]) bounds[2] = f[0];
+                    if (f[1] > bounds[3]) bounds[3] = f[1];
+                });
+                counts.push(list.length);
+            });
+            var light = (0.2126 * surface[0] + 0.7152 * surface[1] + 0.0722 * surface[2]) / 255;
+            items.push(["shape", ring, { rings: counts, fill: [0, 0, 0], alpha: light > 0.5 ? 0.12 : 0.3 }]);
+            later.forEach(paint);
+        }
 
-        // Beschriftung liegt immer oben
+        /* Masse und Texte hinter einem Koerper: blass (behind: "faint"), wie sonst ("show") oder
+           gar nicht ("hide"). Verdecken koennen die deckenden Koerper als Ganzes (nicht ihre Stuecke),
+           Flaechen und Kugeln. Ein Punkt in einem Koerper gehoert zu ihm und bleibt sichtbar. */
+        var screens = null;
+        var gap = Math.max(geo.reach, geo.rise, 1e-9) * 1e-4;
+        function occluders() {
+            if (screens) return screens;
+            screens = [];
+            var mark = {};
+            geo.units.forEach(function (unit) {
+                var body = unit.whole || unit;
+                if (body.screened === mark || unit.kind === "line" || unit.kind === "label" || unit.kind === "dim") return;
+                body.screened = mark;
+                if (body.o.glass || !tone(body)) return;
+                if (body.kind === "sphere") {
+                    screens.push({ sphere: true, c: body.c, r: body.r });
+                    return;
+                }
+                var flat = body.flat || unit.flat;
+                var list = [];
+                body.faces.forEach(function (face) {
+                    var c = dot(face.n, V);
+                    if (Math.abs(c) < 1e-9) return;
+                    var pts = face.idx.map(function (i) { return flat[i]; });
+                    var box = [Infinity, Infinity, -Infinity, -Infinity];
+                    pts.forEach(function (p) {
+                        if (p[0] < box[0]) box[0] = p[0];
+                        if (p[1] < box[1]) box[1] = p[1];
+                        if (p[0] > box[2]) box[2] = p[0];
+                        if (p[1] > box[3]) box[3] = p[1];
+                    });
+                    list.push({ pts: pts, box: box, n: face.n, d: face.d, c: c });
+                });
+                screens.push({ closed: body.kind === "solid" && !body.twoSided, faces: list });
+            });
+            return screens;
+        }
+        function inside(q, pts) {
+            var hit = false;
+            for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+                var a = pts[i], b = pts[j];
+                if (a[1] > q[1] !== b[1] > q[1] && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
+            }
+            return hit;
+        }
+        /** liegt zwischen dem Punkt und dem Betrachter ein Koerper? */
+        function covered(p) {
+            var q = flatten(p);
+            var list = occluders();
+            for (var k = 0; k < list.length; k++) {
+                var body = list[k];
+                if (body.sphere) {
+                    var w = [p[0] - body.c[0], p[1] - body.c[1], p[2] - body.c[2]];
+                    var along = dot(w, V), rest = dot(w, w) - body.r * body.r;
+                    if (rest > gap * body.r && along < 0 && along * along > rest) return true;
+                    continue;
+                }
+                var front = 0, back = 0;
+                body.faces.forEach(function (face) {
+                    if (q[0] < face.box[0] || q[0] > face.box[2] || q[1] < face.box[1] || q[1] > face.box[3]) return;
+                    if ((face.d - dot(face.n, p)) / face.c <= gap || !inside(q, face.pts)) return;
+                    if (face.c > 0) front++;
+                    else back++;
+                });
+                // geschlossen: hinein (Rueckseite) und wieder hinaus; mehr hinaus = der Punkt liegt darin
+                if (body.closed ? back > 0 && back >= front : front + back > 0) return true;
+            }
+            return false;
+        }
+        function behindMode(uo) {
+            return uo.behind === "show" || uo.behind === "hide" || uo.behind === "faint" ? uo.behind : o.behind || "faint";
+        }
+        function faint(uo) {
+            var copy = {};
+            for (var key in uo) copy[key] = uo[key];
+            copy.faint = true;
+            return copy;
+        }
+
+        // Beschriftung liegt oben
         var middle = flatten(geo.center);
         top.forEach(function (unit) {
+            var mode = behindMode(unit.o);
+            var hidden = false;
+            if (mode !== "show") {
+                if (unit.kind === "label") hidden = covered(unit.verts[0]);
+                else {
+                    // die gemessene Strecke: an fuenf Stellen geprueft, die Mehrheit entscheidet
+                    var count = 0;
+                    [0.1, 0.3, 0.5, 0.7, 0.9].forEach(function (t) {
+                        if (covered(mix(unit.verts[0], unit.verts[1], t))) count++;
+                    });
+                    hidden = count >= 3;
+                }
+                if (hidden && mode === "hide") return;
+            }
             if (unit.kind === "label") {
-                items.push(["text", [unit.flat[0][0], unit.flat[0][1]], unit.o, unit.text]);
+                items.push(["text", [unit.flat[0][0], unit.flat[0][1]], hidden ? faint(unit.o) : unit.o, unit.text]);
                 return;
             }
             var a = unit.flat[0], b = unit.flat[1];
@@ -882,22 +1753,26 @@
                 if (dir[0] * away[0] + dir[1] * away[1] < 0) dir = [ey, -ex];
                 else if (dir[0] * away[0] + dir[1] * away[1] === 0 && dir[1] < 0) dir = [ey, -ex];
             }
-            items.push(["dim", [a[0], a[1], b[0], b[1]], { dir: dir, offset: unit.o.offset, size: unit.o.size }, unit.text]);
+            var style = { dir: dir, offset: unit.o.offset, size: unit.o.size };
+            if (hidden) style.faint = true;
+            items.push(["dim", [a[0], a[1], b[0], b[1]], style, unit.text]);
         });
 
         if (!items.length || bounds[0] === Infinity) return { items: [], x: 0, y: 0, width: 1, height: 1, tall: 0 };
 
+        // Rahmen: knapp um das Bild (flache Ansicht, nicht drehbar) oder einer, der fuer jede
+        // Drehung um die Hochachse reicht. Beim Wechsel gleitet er von einem zum anderen (fit).
+        var fit = !o.rotate ? 1 : st.anim ? Math.max(0, Math.min(1, st.anim.fit)) : st.tight ? 1 : 0;
         var x = bounds[0], y = bounds[1], width = bounds[2] - bounds[0], height = bounds[3] - bounds[1], tall = 0;
-        // eine per Knopf gewaehlte flache Ansicht fuellt die Flaeche, bis wieder gedreht wird
-        var tight = !!st.tight || !o.rotate;
-        if (!tight) {
-            // drehbar: Rahmen, der fuer jede Drehung um die Hochachse reicht
+        if (fit < 1) {
             var half = geo.reach * Math.abs(Math.sin(pitch)) + (geo.rise / 2) * Math.cos(pitch);
-            x = middle[0] - geo.reach;
-            width = 2 * geo.reach;
-            y = middle[1] - half;
-            height = 2 * half;
-            tall = Math.sqrt(4 * geo.reach * geo.reach + geo.rise * geo.rise);
+            var free = [middle[0] - geo.reach, middle[1] - half, 2 * geo.reach, 2 * half];
+            var reachUp = Math.max(Math.sqrt(4 * geo.reach * geo.reach + geo.rise * geo.rise), free[3]);
+            tall = reachUp + (height - reachUp) * fit;
+            x = free[0] + (x - free[0]) * fit;
+            y = free[1] + (y - free[1]) * fit;
+            width = free[2] + (width - free[2]) * fit;
+            height = free[3] + (height - free[3]) * fit;
         }
         // ein Strich hat keine Flaeche - das Motiv braucht trotzdem eine Ausdehnung
         var least = Math.max(width, height, 1e-9) * 0.02;
@@ -909,7 +1784,7 @@
             y -= (least - height) / 2;
             height = least;
         }
-        return { items: items, x: x, y: y, width: width, height: height, tall: tall, tight: tight };
+        return { items: items, x: x, y: y, width: width, height: height, tall: tall, tight: fit >= 1, room: 1 - fit };
     }
 
     /* ---- Drehen -------------------------------------------------------------------- */
@@ -947,9 +1822,225 @@
         return yaw < 0.01 && Math.abs(view.pitch - target.pitch) < 0.01;
     }
 
+    /* ---- Uebergaenge --------------------------------------------------------------- */
+    var GLIDE = 320; // ms fuer den Wechsel der Ansicht
+    var settle = []; // laufende Uebergaenge und offene Vollbilder - vor dem Druck beenden (s. u.)
+
+    function quiet() {
+        return doc.hidden || !window.requestAnimationFrame || !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    }
+
+    function wrap(yaw) {
+        return ((((yaw + 180) % 360) + 360) % 360) - 180;
+    }
+
+    function ease(t) {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    /** Blick und Rahmen gleiten lassen. Solange es laeuft, steht in st.anim.fit, wie weit der Rahmen
+     *  schon knapp ist (0 = Rahmen zum Drehen, 1 = knapp um das Bild) - lower() liest das. */
+    function motion(st, link) {
+        var job = null;
+        var raf = 0;
+        function fitNow() {
+            if (!st.opts.rotate) return 1;
+            return st.anim ? st.anim.fit : st.tight ? 1 : 0;
+        }
+        /** free: der Rahmen zum Drehen bleibt stehen - nur das Bild neu */
+        function show(free) {
+            if (free && st.opts.rotate) link.turn(st);
+            else link.redraw(st);
+        }
+        function stop() {
+            if (raf) window.cancelAnimationFrame(raf);
+            raf = 0;
+            job = null;
+            st.anim = null;
+            var at = settle.indexOf(finish);
+            if (at >= 0) settle.splice(at, 1);
+        }
+        /** sofort ans Ziel (Druck) */
+        function finish() {
+            var j = job;
+            stop();
+            if (!j) return;
+            if (j.to && st.view) {
+                st.view.yaw = j.to.yaw;
+                st.view.pitch = j.to.pitch;
+            }
+            st.tight = j.tight;
+        }
+        function tick(now) {
+            raf = 0;
+            var j = job;
+            if (!j) return;
+            if (!st.plot.isConnected || !st.view) {
+                stop();
+                return;
+            }
+            if (j.start === null) j.start = now;
+            var t = j.ms > 0 ? Math.min(1, (now - j.start) / j.ms) : 1;
+            var e = ease(t);
+            if (j.to) {
+                st.view.yaw = wrap(j.from.yaw + j.yaw * e);
+                st.view.pitch = j.from.pitch + j.pitch * e;
+            }
+            var free = !j.fit0 && !j.fit1;
+            if (t >= 1) {
+                finish();
+            } else {
+                st.anim = { fit: j.fit0 + (j.fit1 - j.fit0) * e };
+                raf = window.requestAnimationFrame(tick);
+            }
+            show(free);
+        }
+        function begin(j) {
+            j.start = null;
+            job = j;
+            st.anim = { fit: j.fit0 };
+            if (settle.indexOf(finish) < 0) settle.push(finish);
+            raf = window.requestAnimationFrame(tick);
+        }
+        /** zu einer Ansicht gleiten; tight: am Ende der knappe Rahmen (flache Ansicht per Knopf) */
+        function go(to, tight, ms) {
+            if (!st.view || !to) return;
+            var fit0 = fitNow();
+            var fit1 = !st.opts.rotate || tight ? 1 : 0;
+            var from = { yaw: st.view.yaw, pitch: st.view.pitch };
+            var target = { yaw: wrap(to.yaw), pitch: Math.max(-90, Math.min(90, to.pitch)) };
+            var yaw = wrap(target.yaw - from.yaw);
+            var pitch = target.pitch - from.pitch;
+            stop();
+            if (quiet() || (Math.abs(yaw) < 0.01 && Math.abs(pitch) < 0.01 && Math.abs(fit1 - fit0) < 0.001)) {
+                st.view.yaw = target.yaw;
+                st.view.pitch = target.pitch;
+                st.tight = !!tight;
+                show(!fit0 && !fit1);
+                return;
+            }
+            begin({ from: from, to: target, yaw: yaw, pitch: pitch, fit0: fit0, fit1: fit1, tight: !!tight, ms: ms || GLIDE });
+        }
+        /** Pfeiltasten: Schritte sammeln sich, wenn schneller gedrueckt als gedreht wird */
+        function by(yaw, pitch) {
+            if (!st.view) return;
+            var base = job && job.to ? job.to : st.view;
+            go({ yaw: base.yaw + yaw, pitch: base.pitch + pitch }, false, 160);
+        }
+        /** Ziehen: der Blick folgt sofort; aus der flachen Ansicht heraus weitet sich der Rahmen */
+        function drag(yaw, pitch) {
+            if (!st.view) return;
+            var fit0 = fitNow();
+            if (job && job.to) stop(); // die Hand uebernimmt
+            st.view.yaw = wrap(st.view.yaw + yaw);
+            st.view.pitch = Math.max(-90, Math.min(90, st.view.pitch + pitch));
+            st.tight = false;
+            if (job) {
+                link.redraw(st); // der Rahmen gleitet noch
+            } else if (fit0 > 0.001 && !quiet()) {
+                begin({ from: null, to: null, yaw: 0, pitch: 0, fit0: fit0, fit1: 0, tight: false, ms: 260 });
+                link.redraw(st);
+            } else {
+                st.anim = null;
+                show(fit0 <= 0.001);
+            }
+        }
+        return { go: go, by: by, drag: drag, stop: stop };
+    }
+
+    /* ---- Vollbild ------------------------------------------------------------------ */
+    /** Die Zeichnung zieht in einen Dialog ueber der ganzen Seite und nutzt dort die ganze Flaeche
+     *  (auch ueber maxWidth/maxHeight hinaus); Schliessen (Knopf, Esc) stellt sie zurueck an ihren
+     *  Platz. Mit dem Finger laesst sie sich dort auch kippen - die Seite blaettert ja nicht. */
+    function fullView(st, link) {
+        var dialog = null;
+        var mark = null;
+        var modal = false;
+        var button = doc.createElement("button");
+        button.type = "button";
+        button.className = "djs-draw__save djs-draw__full";
+        function label() {
+            button.textContent = st.fullscreen ? (link.german ? "Schließen" : "Close") : link.german ? "Vollbild" : "Full screen";
+            button.setAttribute("aria-expanded", st.fullscreen ? "true" : "false");
+        }
+        function resized() {
+            link.redraw(st);
+        }
+        function focus(el) {
+            try {
+                el.focus({ preventScroll: true });
+            } catch (e) {
+                /* ohne Fokus geht es auch */
+            }
+        }
+        function open() {
+            if (st.fullscreen || !st.holder.parentNode || !doc.body) return;
+            dialog = doc.createElement("dialog");
+            dialog.className = "djs-draw__dialog";
+            dialog.setAttribute("aria-label", st.opts.title || (link.german ? "Zeichnung" : "Drawing"));
+            mark = doc.createComment("djs-draw");
+            st.holder.parentNode.insertBefore(mark, st.holder);
+            dialog.appendChild(st.holder);
+            doc.body.appendChild(dialog);
+            st.fullscreen = true;
+            st.holder.classList.add("djs-draw--full");
+            doc.documentElement.classList.add("djs-draw-locked");
+            dialog.addEventListener("close", close);
+            dialog.addEventListener("keydown", function (event) {
+                // ohne showModal schliesst Esc nicht von selbst
+                if (event.key === "Escape" && !modal) close();
+            });
+            try {
+                dialog.showModal();
+                modal = true;
+            } catch (e) {
+                modal = false;
+                dialog.setAttribute("open", "");
+            }
+            window.addEventListener("resize", resized);
+            settle.push(close);
+            label();
+            focus(st.opts.rotate ? st.plot : button);
+            link.redraw(st);
+        }
+        function close() {
+            if (!st.fullscreen) return;
+            st.fullscreen = false;
+            st.holder.classList.remove("djs-draw--full");
+            if (mark && mark.parentNode) mark.parentNode.replaceChild(st.holder, mark);
+            else st.holder.remove(); // die Seite hat den Platz inzwischen neu gebaut
+            mark = null;
+            var box = dialog;
+            dialog = null;
+            if (box) {
+                try {
+                    if (box.open) box.close();
+                } catch (e) {
+                    /* s. u. */
+                }
+                box.remove();
+            }
+            window.removeEventListener("resize", resized);
+            var at = settle.indexOf(close);
+            if (at >= 0) settle.splice(at, 1);
+            if (!doc.querySelector(".djs-draw__dialog")) doc.documentElement.classList.remove("djs-draw-locked");
+            label();
+            if (st.holder.isConnected) focus(button);
+            link.redraw(st);
+        }
+        button.addEventListener("click", function () {
+            if (st.fullscreen) close();
+            else open();
+        });
+        label();
+        return { button: button, close: close };
+    }
+
     function attach(st, link) {
         var on = !!st.opts.rotate;
         var plot = st.plot;
+        if (!st.motion) st.motion = motion(st, link);
+        var move = st.motion;
         plot.classList.toggle("djs-draw__plot--rotate", on);
         if (on) {
             plot.tabIndex = 0;
@@ -971,7 +2062,7 @@
             reset.className = "djs-draw__save djs-draw__reset";
             reset.textContent = link.german ? "Zurücksetzen" : "Reset";
             reset.addEventListener("click", function () {
-                home();
+                if (st.home) move.go(st.home, false);
             });
             st.tools.insertBefore(reset, st.tools.firstChild);
             st.tools.insertBefore(hint, reset);
@@ -1003,10 +2094,7 @@
                 button.textContent = LABELS[name][link.german ? 0 : 1];
                 button.addEventListener("click", function () {
                     var target = name === "3d" ? st.home : homeView(name);
-                    if (!target) return;
-                    st.view = { yaw: target.yaw, pitch: target.pitch };
-                    st.tight = name !== "3d";
-                    link.redraw(st);
+                    if (target) move.go(target, name !== "3d");
                 });
                 box.appendChild(button);
                 return button;
@@ -1023,28 +2111,20 @@
         // "Zuruecksetzen" nur ohne die Knoepfe - dort fuehrt "3D" zurueck
         if (st.turnTools) st.turnTools[1].hidden = !turned(st) || !!st.viewTools;
 
+        // Vollbild (fullscreen: false schaltet den Knopf ab)
+        if (st.opts.fullscreen && !st.screen && link.toolbar(st)) {
+            st.screen = fullView(st, link);
+            var save = st.saveButton && st.saveButton.parentNode === st.tools ? st.saveButton : null;
+            st.tools.insertBefore(st.screen.button, save);
+        } else if (!st.opts.fullscreen && st.screen) {
+            st.screen.close();
+            st.screen.button.remove();
+            st.screen = null;
+            link.trim(st);
+        }
+
         if (st.grip || !on) return;
         st.grip = true;
-
-        function turn(yaw, pitch) {
-            if (!st.opts.rotate || !st.view) return;
-            st.view.yaw = ((((st.view.yaw + yaw + 180) % 360) + 360) % 360) - 180;
-            st.view.pitch = Math.max(-90, Math.min(90, st.view.pitch + pitch));
-            if (st.tight) {
-                // aus der flachen Ansicht heraus gedreht: wieder der Rahmen zum Drehen
-                st.tight = false;
-                link.redraw(st);
-            } else {
-                link.turn(st);
-            }
-        }
-
-        function home() {
-            if (!st.opts.rotate || !st.home) return;
-            st.view = { yaw: st.home.yaw, pitch: st.home.pitch };
-            st.tight = false;
-            link.redraw(st);
-        }
 
         var drag = null;
         plot.addEventListener("pointerdown", function (event) {
@@ -1058,13 +2138,14 @@
             plot.classList.add("is-turning");
         });
         plot.addEventListener("pointermove", function (event) {
-            if (!drag || event.pointerId !== drag.id) return;
+            if (!drag || event.pointerId !== drag.id || !st.opts.rotate) return;
             var dx = event.clientX - drag.x, dy = event.clientY - drag.y;
             if (!dx && !dy) return;
             drag.x = event.clientX;
             drag.y = event.clientY;
-            // mit dem Finger nur um die Hochachse: senkrechtes Wischen bleibt dem Blaettern der Seite
-            turn(-dx * STEP, drag.touch ? 0 : dy * STEP);
+            // mit dem Finger nur um die Hochachse: senkrechtes Wischen bleibt dem Blaettern der Seite -
+            // ausser im Vollbild, dort blaettert nichts
+            move.drag(-dx * STEP, drag.touch && !st.fullscreen ? 0 : dy * STEP);
         });
         var release = function (event) {
             if (!drag || event.pointerId !== drag.id) return;
@@ -1074,20 +2155,29 @@
         plot.addEventListener("pointerup", release);
         plot.addEventListener("pointercancel", release);
         plot.addEventListener("dblclick", function () {
-            home();
+            if (st.opts.rotate && st.home) move.go(st.home, false);
         });
         plot.addEventListener("keydown", function (event) {
             if (!st.opts.rotate || event.altKey || event.ctrlKey || event.metaKey) return;
             var step = event.shiftKey ? 5 : 15;
-            if (event.key === "ArrowLeft") turn(step, 0);
-            else if (event.key === "ArrowRight") turn(-step, 0);
-            else if (event.key === "ArrowUp") turn(0, step);
-            else if (event.key === "ArrowDown") turn(0, -step);
-            else if (event.key === "Home") home();
+            if (event.key === "ArrowLeft") move.by(step, 0);
+            else if (event.key === "ArrowRight") move.by(-step, 0);
+            else if (event.key === "ArrowUp") move.by(0, step);
+            else if (event.key === "ArrowDown") move.by(0, -step);
+            else if (event.key === "Home" && st.home) move.go(st.home, false);
             else return;
             event.preventDefault();
         });
     }
 
-    host._three({ lower: lower, attach: attach });
+    host._three({
+        lower: lower,
+        attach: attach,
+        /** vor dem Druck (die Zeichenflaeche ruft das vor dem Neuzeichnen) */
+        settle: function () {
+            settle.slice().forEach(function (done) {
+                done();
+            });
+        },
+    });
 })();

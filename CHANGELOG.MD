@@ -1,5 +1,29 @@
 ### Versionhistory
 
+#### Version 1.13.0:
+    1. Bodies in space: bodies stuck into each other (a purlin in a rafter, crossed beams)
+       are cut at the faces of the other, so each piece finds its place from back to front.
+       Glass stays whole; order still decides for a body entirely inside another
+    2. Nets of triangles and polygons: d.mesh(points, faces, opts), for example from an STL
+       file (up to 30,000 corners and faces)
+       1. A closed net becomes one body: back faces are left out and the triangles of a flat
+          side become one polygon - no diagonals, no seams. An open net (terrain, a skin) is
+          seen from both sides
+       2. A run of face() calls with the same options that closes a hull (an STL file drawn
+          triangle by triangle) becomes such a body by itself - turning a model of 1,500
+          triangles takes about an eighth of the time
+    3. Dimensions and texts behind a body are drawn faint instead of on top (option behind:
+       "faint", "show" or "hide"; also per dim3/text3). A text inside a body stays visible
+    4. Shadow on the floor with shadow: true - light fixed in space from the front left;
+       what lies flat on the floor stays under the shadow, glass casts none
+    5. Changes of the view (buttons, arrow keys, reset) glide over in about 0.3 s and the
+       frame follows; with "reduce motion" the view jumps as before. Dragging out of a flat
+       view widens the frame smoothly. Printing shows the end of a running change
+    6. "Full screen" next to "Save as image" for drawings with rotate or views: the drawing
+       fills the screen in a dialog (beyond maxWidth/maxHeight), a finger tilts it there as
+       well; Esc or "Close" puts it back in its place, printing closes it first.
+       fullscreen: false removes the button
+
 #### Version 1.12.1:
     1. Bodies in space: an outline with inward corners lost side faces and edges when
        several of its corners lay on one line - typically a staircase with equal steps (all

@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.12.1
+-   **Version:** 1.13.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -138,6 +138,7 @@ comparable. Axes: x to the right, y to the back, z up.
     d.sphere(8.8, 1, 0.8, 0.8);
     d.prism([[0, 0], [3, 0], [3, 1.2], [1.5, 2.2], [0, 1.2]], { plane: "xz", from: 3.5, depth: 2.5 });
     d.face([[0, 0, 2], [3, 0, 2], [1.5, 1, 3]], { fill: "warning" });
+    d.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2]]);
     d.line3(0, 0, 0, 0, 0, 3, { dash: true });
     d.text3(4.5, 1, 2, "Tank", { anchor: "middle", valign: "bottom" });
     d.dim3([0, 0, 0], [3, 0, 0], "3,00 m", { dir: "-y" });
@@ -148,20 +149,34 @@ comparable. Axes: x to the right, y to the back, z up.
 | `rotate: true`   | the view can be turned: drag with the mouse (on a phone: swipe sideways), arrow keys; Home, a double click or "Reset" returns to the start. Scale and frame stay put while turning |
 | `views: true`    | buttons below the drawing switch the view of the same model: "3D" (the view from `view`) and flat from the front, from the side and from above. Own choice as a list, e.g. `["3d", "front", "top"]`. Works with and without `rotate`; a flat view fills the area, the chosen view stays after a new calculation |
 | `hidden: "dash"` | hidden edges of all bodies dashed (also per body; `"none"` switches them off)         |
+| `shadow: true`   | shadow on the floor; the light stays fixed in space (from the front left, above). What lies flat on the floor lies under the shadow; glass and bodies with `shadow: false` cast none |
+| `behind`         | dimensions and texts behind a body: `"faint"` (default), `"show"` or `"hide"`; also per `dim3`/`text3`. A text inside a body belongs to it and stays visible |
+| `fullscreen`     | with `rotate` or `views` the bar shows "Full screen": the drawing fills the screen (beyond `maxWidth`/`maxHeight`), on a phone a finger also tilts it there; Esc or "Close" puts it back. `fullscreen: false` removes the button |
+
+Changes of the view (buttons, arrow keys, reset) glide over in about 0.3 s, the frame with them;
+with "reduce motion" set in the system the view jumps.
 
 `prism` pulls an outline along the third axis - `plane: "xy"` (floor plan), `"xz"` (front
 view) or `"yz"` (side view), from `from` over `depth`: roofs, profiles, L shapes, the notched
 stringer of a staircase. Options of the bodies: `fill` (a color name, `"none"` = edges only),
 `level` 1-4 (how strong the color is - faces are always opaque and shaded by their position),
-`glass: true` (see-through), `stroke`, `width`, `edges: false`, `order`. `dim3` moves its
+`glass: true` (see-through), `stroke`, `width`, `edges: false`, `order`, `shadow: false`. `dim3` moves its
 dimension line out in the direction `dir` (`"x"`, `"-x"`, `"y"`, `"-y"`, `"z"`, `"-z"` or
 `[dx, dy, dz]`), without it away from the middle of the drawing. The flat commands `rect`,
 `line`, `poly` and `text` lie on the floor (z = 0).
 
+`mesh(points, faces, opts)` draws a net of corners and faces (corner numbers, triangles or
+polygons), for example from an STL file, up to 30,000 each. A closed net (every edge once in each
+direction) becomes one body: back faces are left out, triangles of one flat side become one
+polygon without seams. An open net (terrain, a skin) is seen from both sides. A run of `face`
+calls with the same options that together close a hull (an STL file triangle by triangle) is
+turned into such a body as well - much faster and without the diagonals of the triangles.
+
 Back faces are left out and the bodies are drawn from back to front. The order is right for
 bodies that do not run through each other; an outline with inward corners is split into simple
-parts for this by itself. Where the order is not clear (bodies stuck into each other), `order`
-helps: higher values are drawn later. The script for bodies (`assets/js/djs-draw-3d.js`) is
+parts for this by itself, and bodies stuck into each other (a purlin in a rafter, crossed beams)
+are cut at the faces of the other. Glass stays whole. Where the order is still not clear (a body
+entirely inside another), `order` helps: higher values are drawn later. The script for bodies (`assets/js/djs-draw-3d.js`) is
 only loaded on pages whose content names `view` or one of these commands; otherwise the drawing
 area fetches it when the first such drawing appears. Everything is described at the top of
 that file.
