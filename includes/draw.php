@@ -45,7 +45,7 @@ function djs_draw_needed(): string {
         if ($text === "") {
             continue;
         }
-        if (!djs_draw_3d_needed() && preg_match('/\bview\s*(?:["\']|&quot;|&#0?34;|&#0?39;)?\s*:|\.(?:box|cylinder|sphere|prism|face|line3|text3|dim3)\s*\(|\[\s*(?:"|&quot;)(?:box|cylinder|sphere|prism|face|line3|text3|dim3)(?:"|&quot;)/', $text)) {
+        if (!djs_draw_3d_needed() && preg_match('/\bview\s*(?:["\']|&quot;|&#0?34;|&#0?39;)?\s*:|\.(?:box|cylinder|sphere|prism|face|mesh|line3|text3|dim3)\s*\(|\[\s*(?:"|&quot;)(?:box|cylinder|sphere|prism|face|mesh|line3|text3|dim3)(?:"|&quot;)/', $text)) {
             djs_draw_3d_needed(true);
         }
         if (str_contains($text, "djsDraw.")) {

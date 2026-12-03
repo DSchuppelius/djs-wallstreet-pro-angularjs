@@ -87,8 +87,9 @@
  *
  * Koerper im Raum: create(ziel, { view: "iso", views: true }) schaltet auf 3D um (views: Knoepfe
  * zum Wechsel zwischen 3D und den flachen Ansichten) - Befehle box, cylinder,
- * sphere, prism, face, line3, text3, dim3. Beschrieben in djs-draw-3d.js; die Datei wird nur fuer
- * solche Zeichnungen geladen (includes/draw.php, sonst bei Bedarf von hier nachgeladen).
+ * sphere, prism, face, mesh, line3, text3, dim3; Optionen rotate, shadow, behind, fullscreen.
+ * Beschrieben in djs-draw-3d.js; die Datei wird nur fuer solche Zeichnungen geladen
+ * (includes/draw.php, sonst bei Bedarf von hier nachgeladen).
  */
 (function () {
     "use strict";
@@ -105,6 +106,7 @@
     var MIN_TEXT = 9; // kleinste Schrift bei shrinkText (px) ...
     var LEAST_TEXT = 7; // ... und wie weit sie sinken darf, solange sich Texte noch ueberdecken
     var TURN_ROOM = 34; // Rand einer drehbaren Ansicht (px)
+    var FAINT = 0.38; // Deckkraft verdeckter Masse und Texte (3D)
     var DIM_GAP = 14; // Abstand der ersten Masslinie vom gemessenen Punkt (px)
     var SIZES = { s: [11, 10], m: [13, 11], l: [15, 13] }; // [normal, schmaler Bildschirm]
     var LEVELS = { 1: 0.12, 2: 0.25, 3: 0.45, 4: 1 };
@@ -116,7 +118,7 @@
         error: "var(--color-error, #ec4647)",
         surface: "var(--color-base-100, Canvas)",
     };
-    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "dim", "box", "cylinder", "sphere", "prism", "face", "line3", "text3", "dim3", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot", "thyristor", "triac", "relay", "sevenSegment"];
+    var COMMANDS = ["rect", "line", "poly", "circle", "arc", "text", "dimH", "dimV", "dim", "box", "cylinder", "sphere", "prism", "face", "mesh", "line3", "text3", "dim3", "note", "part", "wire", "node", "terminal", "ground", "ic", "opamp", "transistor", "gate", "transformer", "pot", "thyristor", "triac", "relay", "sevenSegment"];
     var MULTI = { ic: 2, opamp: 2, transistor: 2, gate: 2, transformer: 2, pot: 4, thyristor: 4, triac: 4, relay: 2, sevenSegment: 2 }; // Zahl der Koordinaten
     var german = /^de/i.test(root.lang || "");
     var LABEL_SAVE = german ? "Als Bild speichern" : "Save as image";
@@ -240,7 +242,9 @@
         var turn = clamp(o.rotate, -360, 360, 0);
         var c = ctx.color(o.fill === undefined ? "ink" : o.fill);
         var attrs = { x: round(x), y: round(y + base), "text-anchor": anchor, fill: c.c, style: "font-size:" + size + "px" + (o.bold ? ";font-weight:600" : "") };
-        if (c.o < 1) attrs["fill-opacity"] = c.o;
+        // faint: liegt hinter einem Koerper (3D) - zurueckgenommen, aber noch lesbar
+        var opacity = c.o * (o.faint ? FAINT : 1);
+        if (opacity < 1) attrs["fill-opacity"] = opacity;
         if (turn) attrs.transform = "rotate(" + round(-turn) + " " + round(x) + " " + round(y) + ")";
         ctx.el("text", attrs, text);
         // Platzbedarf: die vier Ecken des (gedrehten) Textkastens
@@ -417,18 +421,20 @@
             var cross = Math.abs(ux * -ey + uy * ex);
             var gap = (DIM_GAP + clamp(o.offset, 0, 8, 0) * (size + 15)) / cross;
             var ink = ctx.color("ink").c;
+            // faint: die gemessene Strecke liegt hinter einem Koerper (3D)
+            var strong = o.faint ? { "stroke-opacity": FAINT } : {};
             var ends = [
                 [x1, y1],
                 [x2, y2],
             ].map(function (p) {
                 var q = [p[0] + ux * gap, p[1] + uy * gap];
-                ctx.el("line", { x1: round(p[0] + ux * 3), y1: round(p[1] + uy * 3), x2: round(q[0] + ux * 4), y2: round(q[1] + uy * 4), stroke: ink, "stroke-width": 0.75, "stroke-opacity": 0.5 });
+                ctx.el("line", { x1: round(p[0] + ux * 3), y1: round(p[1] + uy * 3), x2: round(q[0] + ux * 4), y2: round(q[1] + uy * 4), stroke: ink, "stroke-width": 0.75, "stroke-opacity": o.faint ? 0.5 * FAINT : 0.5 });
                 // Endstrich quer zur Masslinie
-                ctx.el("line", { x1: round(q[0] + ey * 4), y1: round(q[1] - ex * 4), x2: round(q[0] - ey * 4), y2: round(q[1] + ex * 4), stroke: ink, "stroke-width": 1 });
+                ctx.el("line", merge({ x1: round(q[0] + ey * 4), y1: round(q[1] - ex * 4), x2: round(q[0] - ey * 4), y2: round(q[1] + ex * 4), stroke: ink, "stroke-width": 1 }, strong));
                 ctx.box(Math.min(p[0], q[0]) - 4, Math.min(p[1], q[1]) - 4, Math.max(p[0], q[0]) + 4, Math.max(p[1], q[1]) + 4);
                 return q;
             });
-            ctx.el("line", { x1: round(ends[0][0]), y1: round(ends[0][1]), x2: round(ends[1][0]), y2: round(ends[1][1]), stroke: ink, "stroke-width": 1 });
+            ctx.el("line", merge({ x1: round(ends[0][0]), y1: round(ends[0][1]), x2: round(ends[1][0]), y2: round(ends[1][1]), stroke: ink, "stroke-width": 1 }, strong));
             // Schrift laengs der Masslinie, lesbar von unten bzw. von rechts, ausserhalb der Linie
             var turn = (Math.atan2(-dy, dx) * 180) / Math.PI;
             if (turn > 90.5) turn -= 180;
@@ -438,7 +444,23 @@
             var nx = -Math.sin(rad), ny = -Math.cos(rad);
             var out = -ey * ux + ex * uy > 0 ? [-ey, ex] : [ey, -ex];
             var above = nx * out[0] + ny * out[1] > 0;
-            label(ctx, (ends[0][0] + ends[1][0]) / 2 + out[0] * 5, (ends[0][1] + ends[1][1]) / 2 + out[1] * 5, text, { anchor: "middle", valign: above ? "bottom" : "top", rotate: turn, size: o.size });
+            label(ctx, (ends[0][0] + ends[1][0]) / 2 + out[0] * 5, (ends[0][1] + ends[1][1]) / 2 + out[1] * 5, text, { anchor: "middle", valign: above ? "bottom" : "top", rotate: turn, size: o.size, faint: o.faint });
+        },
+        /** Flaeche aus mehreren Ringen in einem Pfad (Schatten der 3D-Vorstufe): Ueberlappungen
+         *  werden nicht dunkler. o.rings: Zahl der Punkte je Ring. */
+        shape: function (ctx, n, o) {
+            var rings = Array.isArray(o.rings) ? o.rings : [n.length / 2];
+            var d = [];
+            var at = 0;
+            rings.forEach(function (count) {
+                for (var i = 0; i < count && at + 1 < n.length; i++, at += 2) {
+                    var x = ctx.X(n[at]), y = ctx.Y(n[at + 1]);
+                    d.push((i ? "L" : "M") + round(x) + " " + round(y));
+                    ctx.box(x, y, x, y);
+                }
+                d.push("Z");
+            });
+            ctx.el("path", merge({ d: d.join(""), "fill-rule": "nonzero", stroke: "none" }, fill(ctx, o)));
         },
     };
 
@@ -1356,6 +1378,7 @@
             o.height = flat.height;
             o.tall = flat.tall;
             o.tight = !!flat.tight;
+            o.room = flat.room === undefined ? 1 : flat.room;
         }
         st.seen = true;
         var visible = st.ok && (st.flat || st.items).length > 0;
@@ -1375,6 +1398,11 @@
         var ink = printing ? "#111" : style.color;
         var maxW = Math.min(avail, o.maxWidth);
         var maxH = o.maxHeight;
+        if (st.fullscreen) {
+            // Vollbild (3D): die ganze Flaeche, ueber maxWidth/maxHeight hinaus
+            maxW = avail;
+            maxH = Math.max(160, plot.clientHeight - 2 * PAD);
+        }
 
         // Massstab: Motiv plus die Raender, die Masse und Texte in Pixeln brauchen. Die Raender
         // haengen (ueber die Lage der Texte) leicht vom Massstab ab - ein paar Durchgaenge genuegen.
@@ -1386,10 +1414,12 @@
         // drehbare Ansicht: ringsum Platz fuer Masse und Texte, die beim Drehen die Seite wechseln
         var roomToTurn = function (b) {
             if (!o.three || !o.rotate || o.tight) return;
-            b[0] = Math.min(b[0], -TURN_ROOM);
-            b[1] = Math.min(b[1], -TURN_ROOM);
-            b[2] = Math.max(b[2], o.width * scale + TURN_ROOM);
-            b[3] = Math.max(b[3], o.height * scale + TURN_ROOM);
+            // room < 1: auf dem Weg in eine flache Ansicht schrumpft der Rand mit
+            var turnRoom = TURN_ROOM * clamp(o.room, 0, 1, 1);
+            b[0] = Math.min(b[0], -turnRoom);
+            b[1] = Math.min(b[1], -turnRoom);
+            b[2] = Math.max(b[2], o.width * scale + turnRoom);
+            b[3] = Math.max(b[3], o.height * scale + turnRoom);
         };
         var fit = function () {
             scale = Math.max(least, Math.min(most, maxW / o.width, maxH / tall));
@@ -1684,6 +1714,11 @@
             rotate: three && !!input.rotate,
             views: three && input.views ? input.views : null,
             hidden: input.hidden === "dash" ? "dash" : input.hidden === "none" ? "none" : "",
+            // Masse und Texte hinter einem Koerper: blass (faint), wie die anderen (show) oder weg (hide)
+            behind: input.behind === "show" || input.behind === "hide" ? input.behind : "faint",
+            shadow: three && !!input.shadow,
+            // Knopf "Vollbild" bei drehbaren oder umschaltbaren Ansichten (fullscreen: false schaltet ihn ab)
+            fullscreen: three && input.fullscreen !== false && (!!input.rotate || !!input.views),
             width: three ? 1 : width,
             height: three ? 1 : height,
             x: finite(input.x) || 0,
@@ -1839,6 +1874,37 @@
             }
             return d;
         };
+        /** d.mesh(points, faces, opts): Netz aus Ecken [[x, y, z], ...] und Flaechen [[0, 1, 2], ...]
+         *  (Dreiecke oder Vielecke, Nummern der Ecken) - ein Koerper statt vieler face() (STL).
+         *  Gespeichert als [Eckenzahl, x, y, z, ..., Flaechenzahl, n, i1..in, ...]. */
+        d.mesh = function (points, faces, opts) {
+            try {
+                if (!st.ok || !Array.isArray(points) || !Array.isArray(faces) || points.length < 3 || points.length > 30000 || !faces.length || faces.length > 30000) return d;
+                var nums = [points.length];
+                for (var i = 0; i < points.length; i++) {
+                    for (var k = 0; k < 3; k++) {
+                        var value = finite(points[i] && points[i][k]);
+                        if (value === null) return d;
+                        nums.push(value);
+                    }
+                }
+                nums.push(faces.length);
+                for (var f = 0; f < faces.length; f++) {
+                    var face = faces[f];
+                    if (!Array.isArray(face) || face.length < 3 || face.length > 64) return d;
+                    nums.push(face.length);
+                    for (var j = 0; j < face.length; j++) {
+                        var at = finite(face[j]);
+                        if (at === null || at < 0 || at >= points.length || at % 1) return d;
+                        nums.push(at);
+                    }
+                }
+                push("mesh", nums, opts);
+            } catch (e) {
+                /* s. o. */
+            }
+            return d;
+        };
         /** d.dim3([x, y, z], [x, y, z], "Text", opts) oder d.dim3(x1, y1, z1, x2, y2, z2, "Text", opts) */
         d.dim3 = function (a, b) {
             try {
@@ -1976,6 +2042,14 @@
     }
     window.addEventListener("beforeprint", function () {
         printing = true;
+        // 3D: laufende Uebergaenge ans Ziel, Vollbild zurueck an seinen Platz - gedruckt wird die Seite
+        if (three && typeof three.settle === "function") {
+            try {
+                three.settle();
+            } catch (e) {
+                /* dann eben, wie es gerade steht */
+            }
+        }
         redrawAll(true);
     });
     window.addEventListener("afterprint", function () {

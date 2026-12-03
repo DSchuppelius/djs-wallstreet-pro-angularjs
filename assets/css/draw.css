@@ -154,6 +154,91 @@
     display: none;
 }
 
+/* Vollbild (drehbar oder mit Ansichten): die Zeichnung zieht in einen Dialog ueber der ganzen
+   Seite. Die Zeichenflaeche fuellt den Platz zwischen Titel und Leiste; mit dem Finger laesst sie
+   sich dort auch kippen. */
+.djs-draw__full {
+    margin-right: 1rem;
+}
+
+html.djs-draw-locked {
+    overflow: hidden;
+}
+
+.djs-draw__dialog {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--color-base-100, Canvas);
+    color: inherit;
+    overflow: hidden;
+}
+
+.djs-draw__dialog::backdrop {
+    background: rgb(0 0 0 / 0.5);
+}
+
+.djs-draw.djs-draw--full {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+    padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
+.djs-draw--full > .djs-draw__plot {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+}
+
+.djs-draw--full > .djs-draw__plot--rotate {
+    touch-action: none;
+}
+
+.djs-draw--full > .djs-draw__title,
+.djs-draw--full > .djs-draw__note {
+    flex: none;
+}
+
+/* Leiste im Vollbild: Ansichten links, Schliessen und Speichern rechts */
+.djs-draw--full > .djs-draw__tools {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+}
+
+.djs-draw--full > .djs-draw__tools[hidden] {
+    display: none;
+}
+
+.djs-draw--full .djs-draw__views,
+.djs-draw--full .djs-draw__hint,
+.djs-draw--full .djs-draw__reset,
+.djs-draw--full .djs-draw__full {
+    float: none;
+    margin: 0;
+}
+
+.djs-draw--full .djs-draw__full {
+    margin-left: auto;
+}
+
 /* Umschalter zwischen Darstellungen am selben Platz (data-djs-switch), z. B. 2D | 3D */
 .djs-switch {
     display: flex;
