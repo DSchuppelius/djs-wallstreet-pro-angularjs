@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.13.0
+-   **Version:** 1.13.1
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -35,7 +35,10 @@ The shortcode `[djs-chart]` draws a chart with Chart.js (served locally, in the 
 | `histogram`               | counts single values in classes                         |
 
 Data comes from attributes, from an address that returns JSON (`src`) or from a table in the
-post (`table="next"`).
+post (`table="next"`). Numbers in a table are read the way the language of the page writes them
+(`1.234,5` in German, `1,234.5` in English, `1 234,5` in French) by the number module of the
+post types plugin (`window.djsNumber`, from 1.24.0); attributes and JSON stay technical.
+Tests: `node --test "tests/*.test.js"`.
 
     [djs-chart type="bar" labels="A,B,C" values="1;2;3" unit=" EUR" title="Revenue"]
     [djs-chart type="line" table="next" x-title="Month" y-title="Visitors"]
