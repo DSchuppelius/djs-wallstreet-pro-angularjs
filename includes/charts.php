@@ -70,7 +70,9 @@ function djs_charts_enqueue(): void {
     $css     = "css/charts.css";
 
     wp_enqueue_script("chartjs", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/chartjs/chart.umd.min.js", [], DJS_CHARTJS_VERSION, $args);
-    wp_enqueue_script("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, ["chartjs"], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
+    // Tabellen und Beschriftungen liest der Zahlen-Baustein des Post-Types-Plugins in der Schreibweise der Seite
+    $deps = wp_script_is("djs-number", "registered") ? ["chartjs", "djs-number"] : ["chartjs"];
+    wp_enqueue_script("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, $deps, (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
     wp_enqueue_style("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $css, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $css));
 }
 add_action("wp_enqueue_scripts", "djs_charts_enqueue", 6);

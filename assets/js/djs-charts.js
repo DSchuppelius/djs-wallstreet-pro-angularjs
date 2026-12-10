@@ -391,10 +391,23 @@
 
     // Schreibt die Sprache der Seite Dezimalzahlen mit Komma (de: 1.234,5)?
     var commaDecimal = number.format(1.5).indexOf(",") >= 0;
+    // Wo im Text die erste Zahl beginnt ("1.234,50 €", "ca. 3", "\u22125 %")
+    var FIRST = /[+\-\u2212]?(?:\d|[.,]\d)/;
 
-    /** Text -> Zahl. localized: Text fuer Leser (Tabellenzelle) in der Schreibweise der Seite. */
+    /**
+     * Text -> Zahl. localized: Text fuer Leser (Tabellenzelle, Beschriftung) in der Schreibweise der Seite.
+     * Den liest der Zahlen-Baustein des Post-Types-Plugins (window.djsNumber), ab der ersten Zahl im Text:
+     * 1.234,5 auf Deutsch, 1,234.5 auf Englisch, 1 234,5 auf Franzoesisch. Technische Werte (Attribute,
+     * JSON) und Seiten ohne den Baustein lesen wie bisher.
+     */
     function num(value, localized) {
         if (typeof value === "number") return value;
+        if (localized && window.djsNumber) {
+            var raw = String(value == null ? "" : value);
+            var at = raw.search(FIRST);
+            var parsed = at < 0 ? NaN : window.djsNumber.parse(raw.slice(at));
+            return isFinite(parsed) ? parsed : null;
+        }
         var text = String(value == null ? "" : value).trim().replace(/[^\d.,eE+-]/g, "");
         var comma = text.lastIndexOf(",");
         var dot = text.lastIndexOf(".");

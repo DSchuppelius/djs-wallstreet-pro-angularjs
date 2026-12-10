@@ -1,5 +1,12 @@
 ### Versionhistory
 
+#### Version 1.13.1:
+    1. Fixed: charts from a table read numbers in the notation of the page with the number module
+       of the post types plugin (window.djsNumber, from 1.24.0). On an English page "1,234" was
+       1.234 instead of 1234; a real minus sign (−5) lost its sign; on a German page "1.5" was 15.
+       Attributes and JSON stay technical; without the module numbers are read as before.
+       Test: tests/djs-charts.test.js
+
 #### Version 1.13.0:
     1. Bodies in space: bodies stuck into each other (a purlin in a rafter, crossed beams)
        are cut at the faces of the other, so each piece finds its place from back to front.
