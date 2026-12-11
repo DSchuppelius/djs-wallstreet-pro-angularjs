@@ -1,4 +1,5 @@
 <?php
+defined('ABSPATH') or die('Hm, Are you ok?');
 /*
  * Created on   : Sun Nov 29 2026
  * Author       : Daniel Jörg Schuppelius

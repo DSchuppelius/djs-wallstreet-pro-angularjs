@@ -7,6 +7,22 @@
  * License      : GNU General Public License v3 or later
  * License Uri  : http://www.gnu.org/licenses/gpl.html
  */
+defined('ABSPATH') or die('Hm, Are you ok?');
+
+/** Mitgelieferte AngularJS-Versionen (Ordner unter assets/js/angularjs); beide sind seit 2022 ohne Pflege (EOL) */
+const DJS_ANGULARJS_VERSIONS = ["1.2.32", "1.8.2"];
+
+/** Eingestellte AngularJS-Version, nur eine der mitgelieferten (sie wird Teil von Dateipfaden) */
+function djs_angularjs_version(): string {
+    $version = (string) AangularJS_Plugin_Setup::instance()->get("angularjs_version");
+    return in_array($version, DJS_ANGULARJS_VERSIONS, true) ? $version : "1.8.2";
+}
+
+/** sanitize_callback der Einstellung angularjs_version */
+function djs_angularjs_sanitize_version($value): string {
+    return in_array($value, DJS_ANGULARJS_VERSIONS, true) ? $value : "1.8.2";
+}
+
 // Stylesheets mit dem Aenderungsdatum der Datei als Version: Das Theme entfernt die WordPress-Version
 // aus den Adressen, ohne eigene Version blieb eine geaenderte Datei beim Besucher bis zu vier Wochen
 // im Browser-Cache (z. B. Randleisten nach der Umstellung der Schalter nicht mehr aufklappbar).
@@ -36,6 +52,8 @@ add_action('wp_enqueue_scripts', 'angularjs_plugin_styles');
  * oder ein Text-/HTML-/Block-Widget Angular-Markup enthalten ([ng-...]-Shortcodes, ng-Attribute) -
  * oder ueberall, wenn "Load AngularJS on every page" gesetzt ist. Eigene Faelle (Templates,
  * PHP-Widgets) meldet der Filter "djs_angularjs_needed".
+ * Mit zaehlen nur Beitraege und Widgets von Nutzern mit unfiltered_html (includes/trust.php):
+ * Angular-Markup anderer wuerde AngularJS sonst als Code ausfuehren.
  */
 function djs_angularjs_needed(): bool {
     static $needed = null;
@@ -48,30 +66,47 @@ function djs_angularjs_needed(): bool {
 
     if (!$needed) {
         global $wp_query;
-        $pattern = '/\\[ng-[a-z]|[\\s"\'](?:data-)?ng-[a-z-]+\\s*=/i';
-        $texts   = [];
-        foreach (($wp_query->posts ?? []) as $queried) {
-            $texts[] = (string) ($queried->post_content ?? "");
-        }
+        $widgets = [];
         foreach (["widget_text", "widget_custom_html", "widget_block"] as $option) {
-            $texts[] = (string) maybe_serialize(get_option($option, []));
+            $widgets[] = get_option($option, []);
         }
-        foreach ($texts as $text) {
-            if ($text !== "" && preg_match($pattern, $text)) {
-                $needed = true;
-                break;
-            }
-        }
+        $needed = djs_angularjs_markup_found((array) ($wp_query->posts ?? []), $widgets);
     }
 
     return $needed = (bool) apply_filters("djs_angularjs_needed", $needed);
+}
+
+/**
+ * Enthalten vertrauenswuerdige Beitraege oder Widget-Instanzen Angular-Markup?
+ *
+ * @param array $posts   angezeigte Beitraege (WP_Post)
+ * @param array $widgets Werte der Widget-Optionen (Instanzen je Nummer)
+ */
+function djs_angularjs_markup_found(array $posts, array $widgets): bool {
+    $pattern = '/\\[ng-[a-z]|[\\s"\'](?:data-)?ng-[a-z-]+\\s*=/i';
+    $texts   = [];
+    foreach ($posts as $post) {
+        if ($post instanceof WP_Post && DJS_AngularJS_Trust::post($post)) {
+            $texts[] = (string) $post->post_content;
+        }
+    }
+    foreach ($widgets as $instances) {
+        $trusted = is_array($instances) ? array_filter($instances, [DJS_AngularJS_Trust::class, "widget"]) : [];
+        $texts[] = $trusted ? (string) maybe_serialize($trusted) : "";
+    }
+    foreach ($texts as $text) {
+        if ($text !== "" && preg_match($pattern, $text)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function angularjs_plugin_scripts() {
     $setup = AangularJS_Plugin_Setup::instance();
 
     if (!(defined("WP_ADMIN") && WP_ADMIN) && $setup->get("angularjs_enabled") && djs_angularjs_needed()) {
-        $version  = $setup->get("angularjs_version");
+        $version  = djs_angularjs_version();
         $base_uri = DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/angularjs/" . $version . "/";
         $base_path = DJS_ANGULARJS_PLUGIN_ASSETS_PATH . "js/angularjs/" . $version . "/";
 
@@ -113,12 +148,13 @@ add_action('wp_enqueue_scripts', 'angularjs_plugin_scripts', 4);
 function override_angularjs_scripts_for_shortcode() {
     global $post;
 
-    if (!is_a($post, 'WP_Post') || !djs_angularjs_needed()) {
+    // Die ng-Shortcodes rendern nur in Beitraegen von Verfassern mit unfiltered_html
+    if (!is_a($post, 'WP_Post') || !djs_angularjs_needed() || !DJS_AngularJS_Trust::post($post)) {
         return;
     }
 
     $setup     = AangularJS_Plugin_Setup::instance();
-    $version   = $setup->get("angularjs_version");
+    $version   = djs_angularjs_version();
     $base_uri  = DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/angularjs/" . $version . "/";
     $base_path = DJS_ANGULARJS_PLUGIN_ASSETS_PATH     . "js/angularjs/" . $version . "/";
 
@@ -145,25 +181,31 @@ add_action('wp_enqueue_scripts', 'override_angularjs_scripts_for_shortcode', 5);
 
 
 function widget_colorsettings() {
-    $current_setup = AangularJS_Plugin_Setup::instance(); ?>
+    $current_setup = AangularJS_Plugin_Setup::instance();
+    // Nur gueltige Hex-Farben: der Wert steht in einem <style>-Block
+    $background = sanitize_hex_color((string) $current_setup->get("customcolor_enabled"));
+    $text       = sanitize_hex_color((string) $current_setup->get("customtextcolor_enabled"));
+    if ((!$background || $background === "#cccccc") && (!$text || $text === "#ffffff")) {
+        return;
+    } ?>
 <style>
-<?php if ($current_setup->get("customcolor_enabled") !="#cccccc") {
+<?php if ($background && $background !== "#cccccc") {
     ?>.wallstreet.fixed-widget {
-        background-color: <?php echo $current_setup->get("customcolor_enabled");
+        background-color: <?php echo esc_html($background);
         ?>;
     }
 
     <?php
 }
 
-if ($current_setup->get("customtextcolor_enabled") !="#ffffff") {
+if ($text && $text !== "#ffffff") {
 
     ?>.wallstreet.fixed-widget,
     .wallstreet.fixed-widget button,
     .wallstreet.fixed-widget button:hover,
     .wallstreet.fixed-widget>div a,
     .wallstreet.fixed-widget>div a:hover {
-        color: <?php echo $current_setup->get("customtextcolor_enabled");
+        color: <?php echo esc_html($text);
         ?>;
     }
 

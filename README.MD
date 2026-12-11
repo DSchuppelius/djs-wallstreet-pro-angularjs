@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.13.1
+-   **Version:** 1.13.2
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -19,6 +19,24 @@
 A Plugin to load AngularJS-Script Files on Wordpress (Latest and Legacy).
 Includes a local copy of "Material Icons", "Font Awesome" and "Bootstrap Icons"
 In addition, a fixed widget area is created that appears on the start page and is minimized on the subpages.
+
+## AngularJS and security
+
+Both bundled versions of AngularJS (1.2.32 and 1.8.2) reached their end of life on 31 December 2021
+and get no security fixes. AngularJS runs `{{ ... }}` expressions and `ng-*` attributes inside an
+`ng-app` region as code, and neither `kses` nor `esc_html` stops that. So, since 1.13.2:
+
+-   `[ng-app]` and `[ng-form]` (and their `-end` shortcodes) open a region only in posts whose author
+    may add scripts anyway (`unfiltered_html`; on multisite only super admins), and in widgets saved
+    by such a user (on a single site every widget editor qualifies). Otherwise only the content is shown.
+-   AngularJS is only loaded for such posts and widgets.
+-   `kses` removes AngularJS directives (`ng-*`, `data-ng-*`, `x-ng-*`, `ng:*`, and the class or id
+    `ng-app` of 1.2.x) from all HTML it filters, i.e. from everything written by users without
+    `unfiltered_html`.
+-   All shortcode attributes are escaped.
+
+Widgets with AngularJS on a multisite have to be saved once by a super admin after the update.
+Tests: `php tests/trust.test.php [path-to-wordpress]` (real WordPress files, no database).
 
 ## Charts
 
