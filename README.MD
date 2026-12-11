@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.13.2
+-   **Version:** 1.14.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -173,9 +173,23 @@ comparable. Axes: x to the right, y to the back, z up.
 | `shadow: true`   | shadow on the floor; the light stays fixed in space (from the front left, above). What lies flat on the floor lies under the shadow; glass and bodies with `shadow: false` cast none |
 | `behind`         | dimensions and texts behind a body: `"faint"` (default), `"show"` or `"hide"`; also per `dim3`/`text3`. A text inside a body belongs to it and stays visible |
 | `fullscreen`     | with `rotate` or `views` the bar shows "Full screen": the drawing fills the screen (beyond `maxWidth`/`maxHeight`), on a phone a finger also tilts it there; Esc or "Close" puts it back. `fullscreen: false` removes the button |
+| `zoom`           | with `rotate` or `views` the drawing can be zoomed up to 800 % (see below). `zoom: false` switches it off |
 
 Changes of the view (buttons, arrow keys, reset) glide over in about 0.3 s, the frame with them;
 with "reduce motion" set in the system the view jumps.
+
+Zoom enlarges the scale only: texts and lines keep their size, as at every width of the drawing
+area. The frame stays where it is and cuts off what reaches beyond it.
+
+| Zoom           | Mouse and keyboard                                  | Touch                         |
+| -------------- | --------------------------------------------------- | ----------------------------- |
+| in and out     | "−", "+" in the bar; Ctrl + wheel or two fingers on the trackpad (in full screen the wheel alone); keys `+` and `−` | two fingers |
+| move the detail | Shift + drag or the middle button (without `rotate`: drag); Ctrl + arrow keys (without `rotate`: arrow keys) | two fingers (without `rotate`, in full screen: one) |
+| whole drawing  | the level in the bar ("150 %"), key `0`; Home, a double click, "Reset" and the view buttons also return to the start view | - |
+
+The detail stays when the view turns, in full screen and after a new calculation. "Save as image"
+saves the detail as it is seen; printing shows the whole drawing.
+Tests: `node --test "tests/*.test.js"` (zoom: `tests/djs-draw-zoom.test.js`).
 
 `prism` pulls an outline along the third axis - `plane: "xy"` (floor plan), `"xz"` (front
 view) or `"yz"` (side view), from `from` over `depth`: roofs, profiles, L shapes, the notched
