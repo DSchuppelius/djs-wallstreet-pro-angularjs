@@ -1,5 +1,27 @@
 ### Versionhistory
 
+#### Version 1.13.2:
+    1. Security: the attributes of [ng-app] and [ng-form] went into the HTML unescaped, so
+       [ng-app id='x" onfocus="..."'] put script into the page for anyone who may write posts
+       (contributors and up; on multisite also editors and site admins, who lack unfiltered_html).
+       All attributes are escaped now: names and controllers are plain identifiers, classes go
+       through sanitize_html_class, style through the CSS filter of kses
+    2. Security: AngularJS runs {{ ... }} and ng-* attributes as code inside an ng-app region, and
+       kses keeps data-ng-app. Now
+       1. [ng-app], [ng-form] and their -end shortcodes open a region only in posts whose author
+          has unfiltered_html and in widgets saved by such a user (single site: all widget
+          editors); otherwise only the content is shown
+       2. AngularJS is only loaded for such posts and widgets
+       3. kses removes AngularJS directives (ng-*, data-ng-*, x-ng-*, ng:*, class/id ng-app of
+          1.2.x) from all HTML it filters - with the parser kses itself uses (legacy or HTML API)
+       Widgets with AngularJS on a multisite must be saved once by a super admin after the update.
+       Both bundled AngularJS versions (1.2.32, 1.8.2) are end of life since 2022 (no security fixes)
+    3. Security: the widget colours are only written into the <style> block as valid hex colours;
+       the settings angularjs_version (one of the bundled versions) and the colours (hex) are
+       validated when saved. [ng-locale-load] accepts only locale names
+    4. Every PHP file stops when called directly (ABSPATH guard)
+       Test: tests/trust.test.php (real WordPress files, no database)
+
 #### Version 1.13.1:
     1. Fixed: charts from a table read numbers in the notation of the page with the number module
        of the post types plugin (window.djsNumber, from 1.24.0). On an English page "1,234" was

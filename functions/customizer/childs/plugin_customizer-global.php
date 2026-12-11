@@ -7,6 +7,7 @@
  * License      : GNU General Public License v3 or later
  * License Uri  : http://www.gnu.org/licenses/gpl.html
  */
+defined('ABSPATH') or die('Hm, Are you ok?');
 class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
     public function customize_register_panel($wp_customize) {
         $wp_customize->add_panel("angular_panel_settings", [
@@ -80,7 +81,7 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
         $wp_customize->add_setting($this->theme_options_name . "[angularjs_version]", [
             "default" => '1.8.2',
             "capability" => "edit_theme_options",
-            "sanitize_callback" => "sanitize_text_field",
+            "sanitize_callback" => "djs_angularjs_sanitize_version",
             "type" => "option",
         ]);
 
@@ -326,7 +327,7 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
         $wp_customize->add_setting($this->theme_options_name . "[customcolor_enabled]", [
             "default" => "#cccccc",
             "capability" => "edit_theme_options",
-            "sanitize_callback" => "sanitize_text_field",
+            "sanitize_callback" => "sanitize_hex_color",
             "type" => "option",
         ]);
 
@@ -339,7 +340,7 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
         $wp_customize->add_setting($this->theme_options_name . "[customtextcolor_enabled]", [
             "default" => "#ffffff",
             "capability" => "edit_theme_options",
-            "sanitize_callback" => "sanitize_text_field",
+            "sanitize_callback" => "sanitize_hex_color",
             "type" => "option",
         ]);
 
