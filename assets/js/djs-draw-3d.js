@@ -59,6 +59,16 @@
  * dort mit dem Finger auch kippen. Esc oder "Schliessen" stellt sie zurueck. fullscreen: false
  * schaltet den Knopf ab.
  *
+ * zoom - mit rotate oder views stehen in der Leiste "−", die Stufe ("100 %", zurueck auf die ganze
+ * Zeichnung) und "+". Ausserdem: Strg + Mausrad oder zwei Finger auf dem Trackpad (im Vollbild das
+ * Mausrad allein), zwei Finger auf dem Bildschirm, Tasten + und − (0 = ganze Zeichnung). Der Zoom
+ * vergroessert den Massstab - Schrift und Linien bleiben so gross wie sonst, der Rahmen bleibt
+ * stehen und schneidet ab, was hinausragt. Verschieben: Umschalt + ziehen (drehbar) bzw. ziehen
+ * (nicht drehbar), mittlere Maustaste, zwei Finger, Strg + Pfeiltasten (nicht drehbar: die
+ * Pfeiltasten). Bis 800 %. Der Ausschnitt bleibt beim Drehen, im Vollbild und nach einem neuen
+ * Rechenlauf; die Knoepfe der Ansichten, Zuruecksetzen, Pos1 und Doppelklick zeigen wieder alles.
+ * Gespeichert wird der Ausschnitt, gedruckt die ganze Zeichnung. zoom: false schaltet ihn ab.
+ *
  * shadow: true - Schatten auf dem Boden (Licht fest im Raum, von links vorn oben). Was flach auf
  * dem Boden liegt, liegt unter dem Schatten; Glas und Koerper mit shadow: false werfen keinen.
  *
@@ -1083,6 +1093,7 @@
             st.viewKey = key;
             st.view = { yaw: home.yaw, pitch: home.pitch };
             st.tight = false;
+            st.zoom = null; // eine andere Ausgangsansicht zeigt wieder alles
         }
         st.home = home;
         return st.view;
@@ -1838,8 +1849,72 @@
         return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
-    /** Blick und Rahmen gleiten lassen. Solange es laeuft, steht in st.anim.fit, wie weit der Rahmen
-     *  schon knapp ist (0 = Rahmen zum Drehen, 1 = knapp um das Bild) - lower() liest das. */
+    /* ---- Zoom ---------------------------------------------------------------------- */
+    /* Der Zoom vergroessert den Massstab; Schrift und Linien bleiben so gross wie bei jeder Breite
+       der Zeichenflaeche. Der Rahmen bleibt stehen und schneidet ab, was hinausragt.
+       st.zoom = { z, u, v }: z = Faktor (1 bis ZOOM_MAX), u, v = Verschiebung als Anteil von Breite
+       und Hoehe des Bildes - so bleibt der Ausschnitt nach Vollbild, Groessenaenderung und neuem
+       Rechenlauf derselbe. Ein Punkt p des ganzen Bildes (Pixel, Zoom 1) liegt gezoomt bei
+       C + (p - C) * z + (u * Breite, v * Hoehe), C = Mitte des Bildes. */
+    var ZOOM_MAX = 8;
+    var ZOOM_STEP = 1.5; // je Knopfdruck und Taste
+    var ZOOM_WHEEL = 0.01; // je Pixel des Mausrads - so folgt der Zoom zwei Fingern auf dem Trackpad
+    var ZOOM_NOTCH = 40; // eine Raste des Mausrads zaehlt hoechstens so viel (etwa ein Knopfdruck)
+    var ONE = { z: 1, u: 0, v: 0 };
+
+    /** z auf 1 bis ZOOM_MAX, die Verschiebung so, dass der Ausschnitt den Rahmen ganz fuellt */
+    function fitZoom(z, u, v) {
+        z = Math.max(1, Math.min(ZOOM_MAX, num(z, 1)));
+        if (z < 1.001) return { z: 1, u: 0, v: 0 };
+        var room = (z - 1) / 2;
+        return { z: z, u: Math.max(-room, Math.min(room, num(u, 0))), v: Math.max(-room, Math.min(room, num(v, 0))) };
+    }
+
+    function zoomOf(st) {
+        return st.opts.zoom && st.zoom && st.zoom.z > 1 ? st.zoom : null;
+    }
+
+    function sameZoom(a, b) {
+        return Math.abs(a.z - b.z) < 0.001 && Math.abs(a.u - b.u) < 0.0001 && Math.abs(a.v - b.v) < 0.0001;
+    }
+
+    /** Zoom z: der Punkt der Zeichnung, der bei (fx, fy) lag, liegt danach bei (tx, ty). Mausrad und
+     *  Knoepfe: derselbe Punkt; zwei Finger: er folgt ihrer Mitte. Pixel im Bild width x height. */
+    function zoomFrom(zoom, z, fx, fy, tx, ty, width, height) {
+        zoom = fitZoom(zoom.z, zoom.u, zoom.v);
+        var cx = width / 2, cy = height / 2;
+        // der Punkt des ganzen Bildes unter (fx, fy)
+        var x1 = cx + (fx - cx - zoom.u * width) / zoom.z;
+        var y1 = cy + (fy - cy - zoom.v * height) / zoom.z;
+        z = Math.max(1, Math.min(ZOOM_MAX, num(z, 1)));
+        return fitZoom(z, (tx - cx - (x1 - cx) * z) / width, (ty - cy - (y1 - cy) * z) / height);
+    }
+
+    /** Ausschnitt um dx, dy Pixel des Bildes verschieben */
+    function panZoom(zoom, dx, dy, width, height) {
+        return fitZoom(zoom.z, zoom.u + dx / width, zoom.v + dy / height);
+    }
+
+    /** Faktor fuer ein Ereignis des Mausrads (Zeilen und Seiten in Pixel umgerechnet) */
+    function wheelZoom(event, height) {
+        var mode = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height || 400 : 1;
+        var delta = num(event.deltaY, 0) * mode;
+        return Math.exp(-Math.max(-ZOOM_NOTCH, Math.min(ZOOM_NOTCH, delta)) * ZOOM_WHEEL);
+    }
+
+    function mixZoom(a, b, t) {
+        return fitZoom(a.z * Math.pow(b.z / a.z, t), a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t);
+    }
+
+    /** Fuer die Zeichenflaeche: der gezoomte Punkt liegt bei p * z + (x, y); null ohne Zoom */
+    function zoomPlace(st, width, height) {
+        var zoom = zoomOf(st);
+        if (!zoom || !(width > 0) || !(height > 0)) return null;
+        return { z: zoom.z, x: (width / 2) * (1 - zoom.z) + zoom.u * width, y: (height / 2) * (1 - zoom.z) + zoom.v * height };
+    }
+
+    /** Blick, Rahmen und Zoom gleiten lassen. Solange es laeuft, steht in st.anim.fit, wie weit der
+     *  Rahmen schon knapp ist (0 = Rahmen zum Drehen, 1 = knapp um das Bild) - lower() liest das. */
     function motion(st, link) {
         var job = null;
         var raf = 0;
@@ -1847,9 +1922,12 @@
             if (!st.opts.rotate) return 1;
             return st.anim ? st.anim.fit : st.tight ? 1 : 0;
         }
-        /** free: der Rahmen zum Drehen bleibt stehen - nur das Bild neu */
-        function show(free) {
-            if (free && st.opts.rotate) link.turn(st);
+        function zoomNow() {
+            return st.zoom ? fitZoom(st.zoom.z, st.zoom.u, st.zoom.v) : ONE;
+        }
+        /** hold: Massstab und Rahmen bleiben stehen - nur das Bild neu */
+        function show(hold) {
+            if (hold) link.turn(st);
             else link.redraw(st);
         }
         function stop() {
@@ -1869,6 +1947,7 @@
                 st.view.yaw = j.to.yaw;
                 st.view.pitch = j.to.pitch;
             }
+            if (j.zoom) st.zoom = j.zoom.to;
             st.tight = j.tight;
         }
         function tick(now) {
@@ -1886,14 +1965,16 @@
                 st.view.yaw = wrap(j.from.yaw + j.yaw * e);
                 st.view.pitch = j.from.pitch + j.pitch * e;
             }
-            var free = !j.fit0 && !j.fit1;
+            if (j.zoom) st.zoom = mixZoom(j.zoom.from, j.zoom.to, e);
+            // der Rahmen bleibt, solange er sich nicht aendert: Drehen im Rahmen zum Drehen, Zoom allein
+            var hold = j.fit0 === j.fit1 && (!j.to || (!!st.opts.rotate && !j.fit0));
             if (t >= 1) {
                 finish();
             } else {
                 st.anim = { fit: j.fit0 + (j.fit1 - j.fit0) * e };
                 raf = window.requestAnimationFrame(tick);
             }
-            show(free);
+            show(hold);
         }
         function begin(j) {
             j.start = null;
@@ -1902,24 +1983,30 @@
             if (settle.indexOf(finish) < 0) settle.push(finish);
             raf = window.requestAnimationFrame(tick);
         }
-        /** zu einer Ansicht gleiten; tight: am Ende der knappe Rahmen (flache Ansicht per Knopf) */
-        function go(to, tight, ms) {
+        /** zu einer Ansicht gleiten; tight: am Ende der knappe Rahmen (flache Ansicht per Knopf);
+         *  zoom: Ziel des Zooms (ONE = ganze Zeichnung), sonst bleibt er */
+        function go(to, tight, ms, zoom) {
             if (!st.view || !to) return;
+            if (!zoom && job && job.zoom) zoom = job.zoom.to; // ein laufender Zoom kommt ans Ziel
             var fit0 = fitNow();
             var fit1 = !st.opts.rotate || tight ? 1 : 0;
             var from = { yaw: st.view.yaw, pitch: st.view.pitch };
             var target = { yaw: wrap(to.yaw), pitch: Math.max(-90, Math.min(90, to.pitch)) };
             var yaw = wrap(target.yaw - from.yaw);
             var pitch = target.pitch - from.pitch;
+            var zoom0 = zoomNow();
+            var zoom1 = zoom ? fitZoom(zoom.z, zoom.u, zoom.v) : null;
+            var still = !zoom1 || sameZoom(zoom0, zoom1);
             stop();
-            if (quiet() || (Math.abs(yaw) < 0.01 && Math.abs(pitch) < 0.01 && Math.abs(fit1 - fit0) < 0.001)) {
+            if (quiet() || (Math.abs(yaw) < 0.01 && Math.abs(pitch) < 0.01 && Math.abs(fit1 - fit0) < 0.001 && still)) {
                 st.view.yaw = target.yaw;
                 st.view.pitch = target.pitch;
                 st.tight = !!tight;
-                show(!fit0 && !fit1);
+                if (zoom1) st.zoom = zoom1;
+                show(!!st.opts.rotate && !fit0 && !fit1);
                 return;
             }
-            begin({ from: from, to: target, yaw: yaw, pitch: pitch, fit0: fit0, fit1: fit1, tight: !!tight, ms: ms || GLIDE });
+            begin({ from: from, to: target, yaw: yaw, pitch: pitch, fit0: fit0, fit1: fit1, tight: !!tight, ms: ms || GLIDE, zoom: still ? null : { from: zoom0, to: zoom1 } });
         }
         /** Pfeiltasten: Schritte sammeln sich, wenn schneller gedrueckt als gedreht wird */
         function by(yaw, pitch) {
@@ -1931,7 +2018,8 @@
         function drag(yaw, pitch) {
             if (!st.view) return;
             var fit0 = fitNow();
-            if (job && job.to) stop(); // die Hand uebernimmt
+            if (job && job.zoom) st.zoom = job.zoom.to; // ein laufender Zoom ist gleich am Ziel
+            if (job && (job.to || job.zoom)) stop(); // die Hand uebernimmt
             st.view.yaw = wrap(st.view.yaw + yaw);
             st.view.pitch = Math.max(-90, Math.min(90, st.view.pitch + pitch));
             st.tight = false;
@@ -1942,10 +2030,33 @@
                 link.redraw(st);
             } else {
                 st.anim = null;
-                show(fit0 <= 0.001);
+                show(!!st.opts.rotate && fit0 <= 0.001);
             }
         }
-        return { go: go, by: by, drag: drag, stop: stop };
+        /** Ziel eines laufenden Zooms, sonst der jetzige - Tasten sammeln sich wie beim Drehen */
+        function zoomTarget() {
+            return job && job.zoom ? job.zoom.to : zoomNow();
+        }
+        /** zoomen: ms > 0 gleitet, sonst sofort (Mausrad, Finger). Laeuft gerade ein Wechsel der
+         *  Ansicht, kommt der Zoom dort mit. */
+        function zoomTo(target, ms) {
+            target = fitZoom(target.z, target.u, target.v);
+            if (job && (job.to || !job.zoom)) {
+                if (job.zoom) job.zoom.to = target;
+                else st.zoom = target;
+                return;
+            }
+            var from = zoomNow();
+            stop();
+            if (!ms || quiet() || sameZoom(from, target)) {
+                st.zoom = target;
+                show(true);
+                return;
+            }
+            var fit = fitNow();
+            begin({ from: null, to: null, yaw: 0, pitch: 0, fit0: fit, fit1: fit, tight: !!st.tight, ms: ms, zoom: { from: from, to: target } });
+        }
+        return { go: go, by: by, drag: drag, stop: stop, zoom: zoomTo, zoomTarget: zoomTarget };
     }
 
     /* ---- Vollbild ------------------------------------------------------------------ */
@@ -2036,16 +2147,133 @@
         return { button: button, close: close };
     }
 
+    /* ---- Leiste und Bedienung -------------------------------------------------------- */
+    var ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }; // Blickrichtung
+
+    /** Stufe als Prozent in der Schreibweise der Seite */
+    var percentFormat = null;
+    function percent(z) {
+        try {
+            if (!percentFormat) percentFormat = new Intl.NumberFormat(doc.documentElement.lang || undefined, { style: "percent", maximumFractionDigits: 0 });
+            return percentFormat.format(z);
+        } catch (e) {
+            return Math.round(z * 100) + " %";
+        }
+    }
+
+    /** Zoom ueber die Bewegung: gleitet mit den Wechseln der Ansicht und vor dem Druck ans Ziel */
+    function zoomer(st) {
+        function size() {
+            var svg = st.svg;
+            return svg ? [num(svg.getAttribute("width"), 0), num(svg.getAttribute("height"), 0)] : [0, 0];
+        }
+        return {
+            size: size,
+            /** um factor; der Punkt (x, y) des Bildes bleibt stehen (ohne Angabe die Mitte) */
+            by: function (factor, x, y, ms) {
+                var s = size();
+                if (!s[0] || !s[1]) return;
+                var base = st.motion.zoomTarget();
+                if (x === undefined || y === undefined) {
+                    x = s[0] / 2;
+                    y = s[1] / 2;
+                }
+                st.motion.zoom(zoomFrom(base, base.z * factor, x, y, x, y, s[0], s[1]), ms);
+            },
+            /** Ausschnitt um dx, dy Pixel des Bildes verschieben */
+            pan: function (dx, dy) {
+                var s = size();
+                if (s[0] && s[1]) st.motion.zoom(panZoom(st.motion.zoomTarget(), dx, dy, s[0], s[1]), 0);
+            },
+            /** zwei Finger: vom Zoom start aus auf z, der Punkt unter (fx, fy) folgt nach (tx, ty) */
+            pinch: function (start, z, fx, fy, tx, ty) {
+                var s = size();
+                if (s[0] && s[1]) st.motion.zoom(zoomFrom(start, z, fx, fy, tx, ty, s[0], s[1]), 0);
+            },
+            reset: function (ms) {
+                st.motion.zoom(ONE, ms);
+            },
+        };
+    }
+
+    /** Pos1, Doppelklick, "Zuruecksetzen": Ausgangsansicht und ganze Zeichnung */
+    function goHome(st) {
+        if (st.opts.rotate && st.home) st.motion.go(st.home, false, 0, ONE);
+        else st.zoomer.reset(GLIDE);
+    }
+
+    /** Leiste: "−", Stufe (zurueck auf die ganze Zeichnung), "+" */
+    function zoomTools(st, link) {
+        var german = link.german;
+        var box = doc.createElement("span");
+        box.className = "djs-draw__zoom";
+        box.setAttribute("role", "group");
+        box.setAttribute("aria-label", "Zoom");
+        function make(text, name, title, action) {
+            var button = doc.createElement("button");
+            button.type = "button";
+            button.className = "djs-draw__view djs-draw__zoom-step";
+            button.textContent = text;
+            if (name) button.setAttribute("aria-label", name);
+            button.title = title;
+            button.addEventListener("click", function () {
+                if (button.getAttribute("aria-disabled") !== "true") action();
+            });
+            box.appendChild(button);
+            return button;
+        }
+        var out = make("−", german ? "Verkleinern" : "Zoom out", german ? "Verkleinern (−)" : "Zoom out (−)", function () {
+            st.zoomer.by(1 / ZOOM_STEP, undefined, undefined, 160);
+        });
+        var level = make("", "", german ? "Ganze Zeichnung zeigen (0)" : "Show the whole drawing (0)", function () {
+            st.zoomer.reset(GLIDE);
+        });
+        level.classList.add("djs-draw__zoom-level");
+        var into = make("+", german ? "Vergrößern" : "Zoom in", german ? "Vergrößern (+, Strg + Mausrad, zwei Finger)" : "Zoom in (+, Ctrl + wheel, two fingers)", function () {
+            st.zoomer.by(ZOOM_STEP, undefined, undefined, 160);
+        });
+        return { box: box, out: out, level: level, into: into };
+    }
+
+    function showZoom(tools, zoom, german) {
+        var z = zoom ? zoom.z : 1;
+        var text = percent(z);
+        if (tools.level.textContent !== text) tools.level.textContent = text;
+        tools.level.setAttribute("aria-label", text + " - " + (german ? "ganze Zeichnung zeigen" : "show the whole drawing"));
+        // aria-disabled statt disabled: der Fokus bleibt auf dem Knopf
+        tools.out.setAttribute("aria-disabled", z > 1 ? "false" : "true");
+        tools.level.setAttribute("aria-disabled", z > 1 ? "false" : "true");
+        tools.into.setAttribute("aria-disabled", z < ZOOM_MAX - 0.001 ? "false" : "true");
+    }
+
+    function keysLabel(turn, zoom, german) {
+        if (turn && zoom) return german ? "Ansicht mit den Pfeiltasten drehen, mit Plus und Minus zoomen, Strg + Pfeiltasten verschieben, Pos1 setzt zurück" : "turn the view with the arrow keys, zoom with plus and minus, Ctrl + arrow keys move, Home resets";
+        if (turn) return german ? "Ansicht mit den Pfeiltasten drehen, Pos1 setzt zurück" : "turn the view with the arrow keys, Home resets";
+        return german ? "mit Plus und Minus zoomen, Pfeiltasten verschieben den Ausschnitt, Pos1 setzt zurück" : "zoom with plus and minus, arrow keys move the detail, Home resets";
+    }
+
+    function hintText(st, turn, zoomed, german) {
+        if (!zoomed) return turn ? (german ? "Zum Drehen ziehen" : "Drag to turn") : "";
+        var coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+        if (turn) return coarse ? (german ? "Ein Finger dreht, zwei verschieben" : "One finger turns, two move") : german ? "Umschalt + Ziehen verschiebt" : "Shift + drag moves";
+        return coarse && !st.fullscreen ? (german ? "Mit zwei Fingern verschieben" : "Move with two fingers") : german ? "Zum Verschieben ziehen" : "Drag to move";
+    }
+
     function attach(st, link) {
         var on = !!st.opts.rotate;
+        var zoomable = !!st.opts.zoom;
         var plot = st.plot;
         if (!st.motion) st.motion = motion(st, link);
+        if (!st.zoomer) st.zoomer = zoomer(st);
         var move = st.motion;
+        var zoomed = !!zoomOf(st);
         plot.classList.toggle("djs-draw__plot--rotate", on);
-        if (on) {
+        plot.classList.toggle("djs-draw__plot--zoom", zoomable && !on);
+        plot.classList.toggle("is-zoomed", zoomed);
+        if (on || zoomable) {
             plot.tabIndex = 0;
             plot.setAttribute("role", "group");
-            plot.setAttribute("aria-label", (st.opts.title ? st.opts.title + " - " : "") + (link.german ? "Ansicht mit den Pfeiltasten drehen, Pos1 setzt zurück" : "turn the view with the arrow keys, Home resets"));
+            plot.setAttribute("aria-label", (st.opts.title ? st.opts.title + " - " : "") + keysLabel(on, zoomable, link.german));
         } else if (st.grip) {
             plot.removeAttribute("tabindex");
             plot.removeAttribute("role");
@@ -2053,28 +2281,32 @@
         }
 
         // Leiste: Hinweis und "Ansicht zuruecksetzen"
-        if (on && !st.turnTools && link.toolbar(st)) {
+        if ((on || zoomable) && !st.turnTools && link.toolbar(st)) {
             var hint = doc.createElement("span");
             hint.className = "djs-draw__hint";
-            hint.textContent = link.german ? "Zum Drehen ziehen" : "Drag to turn";
             var reset = doc.createElement("button");
             reset.type = "button";
             reset.className = "djs-draw__save djs-draw__reset";
             reset.textContent = link.german ? "Zurücksetzen" : "Reset";
             reset.addEventListener("click", function () {
-                if (st.home) move.go(st.home, false);
+                goHome(st);
             });
             st.tools.insertBefore(reset, st.tools.firstChild);
             st.tools.insertBefore(hint, reset);
             st.turnTools = [hint, reset];
-        } else if (!on && st.turnTools) {
+        } else if (!(on || zoomable) && st.turnTools) {
             st.turnTools.forEach(function (el) {
                 el.remove();
             });
             st.turnTools = null;
             link.trim(st);
         }
-        // Knoepfe zum Wechsel der Ansicht (views)
+        if (st.turnTools) {
+            var text = hintText(st, on, zoomed, link.german);
+            if (st.turnTools[0].textContent !== text) st.turnTools[0].textContent = text;
+            st.turnTools[0].hidden = !text;
+        }
+        // Knoepfe zum Wechsel der Ansicht (views) - sie zeigen wieder die ganze Zeichnung
         var names = viewList(st.opts.views);
         var key = names.join(",");
         if (st.viewTools && (st.viewTools.key !== key || !key)) {
@@ -2094,7 +2326,7 @@
                 button.textContent = LABELS[name][link.german ? 0 : 1];
                 button.addEventListener("click", function () {
                     var target = name === "3d" ? st.home : homeView(name);
-                    if (target) move.go(target, name !== "3d");
+                    if (target) move.go(target, name !== "3d", 0, ONE);
                 });
                 box.appendChild(button);
                 return button;
@@ -2108,8 +2340,18 @@
                 st.viewTools.buttons[i].setAttribute("aria-pressed", target && same(st.view, target) ? "true" : "false");
             });
         }
-        // "Zuruecksetzen" nur ohne die Knoepfe - dort fuehrt "3D" zurueck
-        if (st.turnTools) st.turnTools[1].hidden = !turned(st) || !!st.viewTools;
+        // Zoom: "−", Stufe, "+" hinter den Ansichten (zoom: false schaltet ihn ab)
+        if (zoomable && !st.zoomTools && link.toolbar(st)) {
+            st.zoomTools = zoomTools(st, link);
+            st.tools.insertBefore(st.zoomTools.box, st.viewTools ? st.viewTools.box.nextSibling : st.tools.firstChild);
+        } else if (!zoomable && st.zoomTools) {
+            st.zoomTools.box.remove();
+            st.zoomTools = null;
+            link.trim(st);
+        }
+        if (st.zoomTools) showZoom(st.zoomTools, zoomOf(st), link.german);
+        // "Zuruecksetzen" nur ohne die Knoepfe der Ansichten - dort fuehren "3D" und die Stufe zurueck
+        if (st.turnTools) st.turnTools[1].hidden = !(turned(st) || zoomed) || !!st.viewTools;
 
         // Vollbild (fullscreen: false schaltet den Knopf ab)
         if (st.opts.fullscreen && !st.screen && link.toolbar(st)) {
@@ -2123,48 +2365,187 @@
             link.trim(st);
         }
 
-        if (st.grip || !on) return;
+        if (st.grip || !(on || zoomable)) return;
         st.grip = true;
+        grip(st);
+    }
 
-        var drag = null;
-        plot.addEventListener("pointerdown", function (event) {
-            if (!st.opts.rotate || (event.pointerType === "mouse" && event.button !== 0)) return;
-            drag = { id: event.pointerId, x: event.clientX, y: event.clientY, touch: event.pointerType === "touch" };
+    /** Maus, Finger, Tasten und Mausrad auf der Zeichnung - einmal je Flaeche; was gilt, steht in
+     *  den Optionen des letzten Rechenlaufs */
+    function grip(st) {
+        var plot = st.plot;
+        var move = st.motion;
+        var zoom = st.zoomer;
+        var touches = {}; // Finger auf der Zeichnung: id -> [x, y] (Bildschirm)
+        var drag = null; // ein Zeiger dreht oder verschiebt: { id, x, y, touch, pan }
+        var pinch = null; // zwei Finger: { ids, dist, at (Bild), zoom (beim Aufsetzen) }
+        var gesture = null; // Safari: zwei Finger auf dem Trackpad
+
+        /** Bildschirm -> Pixel des Bildes */
+        function local(x, y) {
+            var svg = st.svg;
+            var s = zoom.size();
+            if (!svg || !s[0]) return null;
+            var box = svg.getBoundingClientRect();
+            if (!box.width || !box.height) return null;
+            return [((x - box.left) * s[0]) / box.width, ((y - box.top) * s[1]) / box.height];
+        }
+        function ratio() {
+            var svg = st.svg;
+            var box = svg ? svg.getBoundingClientRect() : null;
+            return box && box.width ? zoom.size()[0] / box.width : 1;
+        }
+        function fingers() {
+            return Object.keys(touches);
+        }
+        function capture(id) {
             try {
-                plot.setPointerCapture(event.pointerId);
+                plot.setPointerCapture(id);
             } catch (e) {
                 /* ohne Fang geht es auch */
             }
-            plot.classList.add("is-turning");
+        }
+        function letGo() {
+            drag = null;
+            plot.classList.remove("is-turning", "is-panning");
+        }
+        function startPinch() {
+            letGo();
+            var ids = fingers();
+            var a = touches[ids[0]], b = touches[ids[1]];
+            var at = local((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+            if (!at) return;
+            pinch = { ids: ids, dist: Math.max(8, Math.hypot(a[0] - b[0], a[1] - b[1])), at: at, zoom: move.zoomTarget() };
+            plot.classList.add("is-panning");
+        }
+        function movePinch() {
+            var a = touches[pinch.ids[0]], b = touches[pinch.ids[1]];
+            if (!a || !b) return;
+            var at = local((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+            if (!at) return;
+            var dist = Math.max(8, Math.hypot(a[0] - b[0], a[1] - b[1]));
+            zoom.pinch(pinch.zoom, (pinch.zoom.z * dist) / pinch.dist, pinch.at[0], pinch.at[1], at[0], at[1]);
+        }
+
+        plot.addEventListener("pointerdown", function (event) {
+            var turn = !!st.opts.rotate;
+            var touch = event.pointerType === "touch";
+            if (touch && st.opts.zoom) {
+                touches[event.pointerId] = [event.clientX, event.clientY];
+                capture(event.pointerId);
+                if (fingers().length === 2) {
+                    startPinch();
+                    return;
+                }
+                if (fingers().length > 2) return;
+            }
+            if (drag || pinch) return;
+            if (!touch && event.button !== 0 && event.button !== 1) return;
+            // verschieben: gezoomt mit Umschalt, mit der mittleren Taste oder - nicht drehbar - einfach ziehen
+            var pan = !!zoomOf(st) && (event.shiftKey || event.button === 1 || !turn);
+            if (!pan && (!turn || event.button !== 0)) return;
+            // ein Finger, der nicht dreht, blaettert die Seite - nur im Vollbild verschiebt er
+            if (pan && touch && !st.fullscreen) return;
+            if (event.button === 1) event.preventDefault(); // kein Rollen mit der mittleren Taste
+            drag = { id: event.pointerId, x: event.clientX, y: event.clientY, touch: touch, pan: pan };
+            capture(event.pointerId);
+            plot.classList.add(pan ? "is-panning" : "is-turning");
         });
         plot.addEventListener("pointermove", function (event) {
-            if (!drag || event.pointerId !== drag.id || !st.opts.rotate) return;
+            var id = event.pointerId;
+            if (touches[id]) touches[id] = [event.clientX, event.clientY];
+            if (pinch) {
+                if (pinch.ids.indexOf(String(id)) >= 0) movePinch();
+                return;
+            }
+            if (!drag || id !== drag.id) return;
             var dx = event.clientX - drag.x, dy = event.clientY - drag.y;
             if (!dx && !dy) return;
             drag.x = event.clientX;
             drag.y = event.clientY;
-            // mit dem Finger nur um die Hochachse: senkrechtes Wischen bleibt dem Blaettern der Seite -
-            // ausser im Vollbild, dort blaettert nichts
-            move.drag(-dx * STEP, drag.touch && !st.fullscreen ? 0 : dy * STEP);
+            if (drag.pan) {
+                var r = ratio();
+                zoom.pan(dx * r, dy * r);
+            } else if (st.opts.rotate) {
+                // mit dem Finger nur um die Hochachse: senkrechtes Wischen bleibt dem Blaettern der Seite -
+                // ausser im Vollbild, dort blaettert nichts
+                move.drag(-dx * STEP, drag.touch && !st.fullscreen ? 0 : dy * STEP);
+            }
         });
         var release = function (event) {
-            if (!drag || event.pointerId !== drag.id) return;
-            drag = null;
-            plot.classList.remove("is-turning");
+            var id = event.pointerId;
+            delete touches[id];
+            if (pinch && pinch.ids.indexOf(String(id)) >= 0) {
+                // der andere Finger dreht nicht weiter - er hat eben noch gezoomt
+                pinch = null;
+                plot.classList.remove("is-panning");
+            }
+            if (drag && id === drag.id) letGo();
         };
         plot.addEventListener("pointerup", release);
         plot.addEventListener("pointercancel", release);
+        plot.addEventListener("mousedown", function (event) {
+            if (event.button === 1 && zoomOf(st)) event.preventDefault(); // kein Rollen mit der mittleren Taste
+        });
         plot.addEventListener("dblclick", function () {
-            if (st.opts.rotate && st.home) move.go(st.home, false);
+            if (st.opts.rotate || zoomOf(st)) goHome(st);
+        });
+        // Mausrad: auf der Seite nur mit Strg (Trackpad: zwei Finger) - sonst blaettert es die Seite
+        plot.addEventListener(
+            "wheel",
+            function (event) {
+                if (!st.opts.zoom || (!event.ctrlKey && !event.metaKey && !st.fullscreen)) return;
+                var at = local(event.clientX, event.clientY);
+                if (!at) return;
+                event.preventDefault();
+                zoom.by(wheelZoom(event, zoom.size()[1]), at[0], at[1], 0);
+            },
+            { passive: false }
+        );
+        // zwei Finger auf der Zeichnung: die Seite blaettert und zoomt nicht mit
+        plot.addEventListener(
+            "touchmove",
+            function (event) {
+                if (st.opts.zoom && event.touches && event.touches.length > 1 && event.cancelable) event.preventDefault();
+            },
+            { passive: false }
+        );
+        // Safari meldet zwei Finger auf dem Trackpad als Geste (statt Strg + Mausrad)
+        plot.addEventListener("gesturestart", function (event) {
+            if (!st.opts.zoom) return;
+            event.preventDefault();
+            var at = local(event.clientX, event.clientY);
+            gesture = at ? { at: at, zoom: move.zoomTarget() } : null;
+        });
+        plot.addEventListener("gesturechange", function (event) {
+            if (!st.opts.zoom) return;
+            event.preventDefault();
+            // Finger auf dem Bildschirm zoomen schon selbst (pinch)
+            if (!gesture || pinch || fingers().length) return;
+            zoom.pinch(gesture.zoom, gesture.zoom.z * num(event.scale, 1), gesture.at[0], gesture.at[1], gesture.at[0], gesture.at[1]);
+        });
+        plot.addEventListener("gestureend", function (event) {
+            if (st.opts.zoom) event.preventDefault();
+            gesture = null;
         });
         plot.addEventListener("keydown", function (event) {
-            if (!st.opts.rotate || event.altKey || event.ctrlKey || event.metaKey) return;
-            var step = event.shiftKey ? 5 : 15;
-            if (event.key === "ArrowLeft") move.by(step, 0);
-            else if (event.key === "ArrowRight") move.by(-step, 0);
-            else if (event.key === "ArrowUp") move.by(0, step);
-            else if (event.key === "ArrowDown") move.by(0, -step);
-            else if (event.key === "Home" && st.home) move.go(st.home, false);
+            if (event.altKey || event.metaKey) return;
+            var turn = !!st.opts.rotate;
+            var can = !!st.opts.zoom && !event.ctrlKey;
+            var key = event.key;
+            var look = ARROWS[key];
+            if (can && (key === "+" || key === "=" || key === "Add")) zoom.by(ZOOM_STEP, undefined, undefined, 160);
+            else if (can && (key === "-" || key === "−" || key === "Subtract")) zoom.by(1 / ZOOM_STEP, undefined, undefined, 160);
+            else if (can && key === "0") zoom.reset(160);
+            else if (look && zoomOf(st) && (event.ctrlKey || !turn)) {
+                // Ausschnitt verschieben: dorthin schauen, wohin der Pfeil zeigt
+                var s = zoom.size();
+                var part = event.shiftKey ? 0.02 : 0.1;
+                zoom.pan(-look[0] * s[0] * part, -look[1] * s[1] * part);
+            } else if (look && turn && !event.ctrlKey) {
+                var step = event.shiftKey ? 5 : 15;
+                move.by(-look[0] * step, -look[1] * step);
+            } else if (key === "Home" && !event.ctrlKey && (turn || zoomOf(st))) goHome(st);
             else return;
             event.preventDefault();
         });
@@ -2173,6 +2554,11 @@
     host._three({
         lower: lower,
         attach: attach,
+        /** Lage des gezoomten Ausschnitts (Zeichenflaeche) */
+        place: zoomPlace,
+        /** fuer die Tests (tests/djs-draw-zoom.test.js): Rechnen des Zooms und die Uebergaenge */
+        zoom: { fit: fitZoom, from: zoomFrom, pan: panZoom, wheel: wheelZoom, mix: mixZoom, MAX: ZOOM_MAX, STEP: ZOOM_STEP },
+        motion: motion,
         /** vor dem Druck (die Zeichenflaeche ruft das vor dem Neuzeichnen) */
         settle: function () {
             settle.slice().forEach(function (done) {

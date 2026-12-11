@@ -150,8 +150,59 @@
     opacity: 1;
 }
 
-.djs-draw__reset[hidden] {
+.djs-draw__reset[hidden],
+.djs-draw__hint[hidden] {
     display: none;
+}
+
+/* Zoom (3D mit rotate oder views): "−", Stufe, "+" - dieselben Knoepfe wie die Ansichten. Die
+   Zeichnung behaelt ihren Rahmen; gezoomt schneidet das Bild ab, was hinausragt (djs-draw.js). */
+.djs-draw__zoom {
+    float: left;
+    display: inline-flex;
+    gap: 0.25rem;
+    margin: 0 0.75rem 0.25rem 0;
+}
+
+.djs-draw__zoom-step {
+    min-width: 2rem;
+    padding-inline: 0.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.djs-draw__zoom-level {
+    min-width: 3.75rem;
+}
+
+.djs-draw__zoom-step[aria-disabled="true"],
+.djs-draw__zoom-step[aria-disabled="true"]:hover {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* nicht drehbar, aber zoombar: zwei Finger gehoeren der Zeichnung, einer blaettert die Seite */
+.djs-draw__plot--zoom {
+    touch-action: pan-x pan-y;
+    border-radius: var(--radius-small, 0.6rem);
+}
+
+.djs-draw__plot--zoom:focus-visible {
+    outline: 2px solid var(--color-primary, currentColor);
+    outline-offset: 4px;
+}
+
+.djs-draw__plot--zoom.is-zoomed {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.djs-draw__plot--zoom.is-panning {
+    cursor: grabbing;
+}
+
+.djs-draw__plot--rotate.is-panning {
+    cursor: move;
 }
 
 /* Vollbild (drehbar oder mit Ansichten): die Zeichnung zieht in einen Dialog ueber der ganzen
@@ -205,7 +256,8 @@ html.djs-draw-locked {
     min-height: 0;
 }
 
-.djs-draw--full > .djs-draw__plot--rotate {
+.djs-draw--full > .djs-draw__plot--rotate,
+.djs-draw--full > .djs-draw__plot--zoom {
     touch-action: none;
 }
 
@@ -228,6 +280,7 @@ html.djs-draw-locked {
 }
 
 .djs-draw--full .djs-draw__views,
+.djs-draw--full .djs-draw__zoom,
 .djs-draw--full .djs-draw__hint,
 .djs-draw--full .djs-draw__reset,
 .djs-draw--full .djs-draw__full {

@@ -1,5 +1,19 @@
 ### Versionhistory
 
+#### Version 1.14.0:
+    1. Bodies in space: zoom for drawings with rotate or views, up to 800 %. The scale grows,
+       texts and lines keep their size; the frame stays and cuts off what reaches beyond it
+       1. "−", the level ("100 %" - back to the whole drawing) and "+" in the bar
+       2. Ctrl + wheel and two fingers on the trackpad zoom at the pointer, in full screen the
+          wheel alone; on a phone two fingers zoom and move (the page neither scrolls nor zooms
+          along); keys + and −, 0 for the whole drawing
+       3. Move the detail: Shift + drag or the middle button, Ctrl + arrow keys; without rotate
+          plain drag and the arrow keys (a finger only in full screen - on the page it scrolls)
+       4. The detail stays while turning, in full screen and after a new calculation; the view
+          buttons, "Reset", Home and a double click show everything again and glide with the view
+       5. "Save as image" saves the detail as seen, printing shows the whole drawing
+       zoom: false switches it off. Test: tests/djs-draw-zoom.test.js
+
 #### Version 1.13.2:
     1. Security: the attributes of [ng-app] and [ng-form] went into the HTML unescaped, so
        [ng-app id='x" onfocus="..."'] put script into the page for anyone who may write posts

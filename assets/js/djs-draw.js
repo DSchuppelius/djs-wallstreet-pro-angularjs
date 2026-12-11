@@ -87,7 +87,7 @@
  *
  * Koerper im Raum: create(ziel, { view: "iso", views: true }) schaltet auf 3D um (views: Knoepfe
  * zum Wechsel zwischen 3D und den flachen Ansichten) - Befehle box, cylinder,
- * sphere, prism, face, mesh, line3, text3, dim3; Optionen rotate, shadow, behind, fullscreen.
+ * sphere, prism, face, mesh, line3, text3, dim3; Optionen rotate, shadow, behind, fullscreen, zoom.
  * Beschrieben in djs-draw-3d.js; die Datei wird nur fuer solche Zeichnungen geladen
  * (includes/draw.php, sonst bei Bedarf von hier nachgeladen).
  */
@@ -1472,6 +1472,12 @@
         }
         var width = Math.ceil(bounds[2] - bounds[0] + 2 * PAD);
         var height = Math.ceil(bounds[3] - bounds[1] + 2 * PAD);
+        // Zoom (3D): der Rahmen bleibt, der Massstab waechst - Schrift und Linien nicht. Gedruckt
+        // wird die ganze Zeichnung.
+        var zoom = o.three && !printing && typeof three.place === "function" ? three.place(st, width, height) : null;
+        var z = zoom ? zoom.z : 1;
+        var shiftX = (PAD - bounds[0]) * z + (zoom ? zoom.x : 0);
+        var shiftY = (PAD - bounds[1]) * z + (zoom ? zoom.y : 0);
 
         var svg = doc.createElementNS(NS, "svg");
         svg.setAttribute("class", "djs-draw__svg");
@@ -1482,14 +1488,16 @@
         if (o.title) svg.setAttribute("aria-label", o.title);
         else svg.setAttribute("aria-hidden", "true");
         svg.style.fontFamily = st.family;
+        // gezoomt: abschneiden, was ueber den Rahmen ragt
+        if (zoom) svg.style.overflow = "hidden";
         var group = doc.createElementNS(NS, "g");
-        group.setAttribute("transform", "translate(" + round(PAD - bounds[0]) + " " + round(PAD - bounds[1]) + ")");
+        group.setAttribute("transform", "translate(" + round(shiftX) + " " + round(shiftY) + ")");
         svg.appendChild(group);
         run(
             st,
             context(
                 st,
-                scale,
+                scale * z,
                 ink,
                 function (tag, attrs, text) {
                     var el = doc.createElementNS(NS, tag);
@@ -1615,7 +1623,9 @@
 
     /* ---- Als Bild speichern ------------------------------------------------------ */
     function save(st) {
-        if (st.opts.three && st.frame) {
+        // gezoomt: gespeichert wird der Ausschnitt, wie er zu sehen ist
+        var zoomed = st.opts.three && three && typeof three.place === "function" && !!three.place(st, 1, 1);
+        if (st.opts.three && st.frame && !zoomed) {
             // gedrehte Ansicht: Raender passend zur Blickrichtung, sonst waeren Texte abgeschnitten
             try {
                 unschedule(st);
@@ -1719,6 +1729,8 @@
             shadow: three && !!input.shadow,
             // Knopf "Vollbild" bei drehbaren oder umschaltbaren Ansichten (fullscreen: false schaltet ihn ab)
             fullscreen: three && input.fullscreen !== false && (!!input.rotate || !!input.views),
+            // Zoom bei drehbaren oder umschaltbaren Ansichten (zoom: false schaltet ihn ab)
+            zoom: three && input.zoom !== false && (!!input.rotate || !!input.views),
             width: three ? 1 : width,
             height: three ? 1 : height,
             x: finite(input.x) || 0,
@@ -1782,6 +1794,7 @@
             }
             st.opts = options(input, st.holder);
             st.ok = st.opts.ok;
+            if (!st.opts.zoom) st.zoom = null; // sonst bleibt der Ausschnitt nach einem neuen Rechenlauf
             st.items = [];
             st.notes = [];
             st.frame = null;
