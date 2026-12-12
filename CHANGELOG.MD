@@ -1,5 +1,10 @@
 ### Versionhistory
 
+#### Version 1.14.2:
+    1. Files are included with their full path (__DIR__). A bare file name is looked up in the
+       current working directory first: WP-CLI run in the theme folder found the theme's files
+    2. Test: tests/includes.test.php fails on any include with a relative path
+
 #### Version 1.14.1:
     1. Customizer defaults only from the setup: every setting in wallstreet_pro_options is
        registered with option_setting() (functions/customizer/customizer-angularjs.php), which takes
