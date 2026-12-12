@@ -1,5 +1,17 @@
 ### Versionhistory
 
+#### Version 1.15.1:
+    1. Charts: lists (home page, archives, search) no longer load Chart.js just because one of the
+       listed posts contains a [djs-chart]. Lists usually show posts as an excerpt, the chart is
+       not on the page at all - the home page still loaded 260 kB of script for it. The scripts
+       are now loaded when a chart is actually put out (shortcode or <canvas data-djs-chart> in
+       the content); only the small stylesheet is there from the start. Single posts and pages,
+       widgets and posts with their own script (new Chart) load as before
+    2. Charts: a [djs-chart] the check could not see beforehand (do_shortcode() in a template)
+       now loads its scripts itself - before, such a chart stayed empty
+    3. Test: tests/charts-loading.test.php runs 14 cases (single view, list with excerpts, list
+       with full content, content rendered only in the <head>, widgets, own script, feed)
+
 #### Version 1.15.0:
     1. Charts: new attribute dashed for [djs-chart] / data-dashed - the named series (numbers or
        names, like lines) run as a dashed line without points and without a filled area, for

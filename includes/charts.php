@@ -18,9 +18,15 @@ defined('ABSPATH') or die('Hm, Are you ok?');
 const DJS_CHARTJS_VERSION = "4.6.2";
 
 /**
- * Enthaelt die aktuelle Seite ein Diagramm? Rueckgabe: "" (nein), "declarative" (nur
- * [djs-chart] / data-djs-chart) oder "script" (ein Beitrag zeichnet selbst - Chart.js muss dann
- * schon im <head> bereitstehen). Eigene Faelle meldet der Filter "djs_charts_needed".
+ * Enthaelt die aktuelle Seite ein Diagramm? Rueckgabe:
+ *   ""            nein
+ *   "declarative" nur [djs-chart] / data-djs-chart
+ *   "script"      ein Beitrag zeichnet selbst - Chart.js muss dann schon im <head> bereitstehen
+ *   "on-demand"   Liste (Startseite, Archiv, Suche), in der ein Beitrag ein [djs-chart] /
+ *                 data-djs-chart enthaelt: Listen zeigen Beitraege meist nur als Anriss, das
+ *                 Diagramm erscheint dann gar nicht. Geladen wird erst, wenn eines ausgegeben
+ *                 wird (djs_charts_load()) - die Skripte stehen am Seitenende, das reicht.
+ * Eigene Faelle meldet der Filter "djs_charts_needed".
  */
 function djs_charts_needed(): string {
     static $needed = null;
@@ -29,29 +35,48 @@ function djs_charts_needed(): string {
     }
 
     global $wp_query;
-    $texts = [];
+    $shown  = [];
+    $listed = [];
     foreach (($wp_query->posts ?? []) as $queried) {
-        $texts[] = (string) ($queried->post_content ?? "");
+        if (is_singular()) {
+            $shown[] = (string) ($queried->post_content ?? "");
+        } else {
+            $listed[] = (string) ($queried->post_content ?? "");
+        }
     }
     foreach (["widget_text", "widget_custom_html", "widget_block"] as $option) {
-        $texts[] = (string) maybe_serialize(get_option($option, []));
+        $shown[] = (string) maybe_serialize(get_option($option, []));
     }
 
-    $needed = "";
+    $needed = djs_charts_in_texts($shown);
+    if ($needed !== "script") {
+        $in_list = djs_charts_in_texts($listed);
+        if ($in_list === "script") {
+            // Eigenes Skript im Beitrag: laeuft es in der Liste mit, braucht es Chart.js sofort
+            $needed = "script";
+        } elseif ($in_list === "declarative" && $needed === "") {
+            $needed = "on-demand";
+        }
+    }
+
+    return $needed = (string) apply_filters("djs_charts_needed", $needed);
+}
+
+/** Diagramme in Texten: "" (keins), "declarative" oder "script" - siehe djs_charts_needed(). */
+function djs_charts_in_texts(array $texts): string {
+    $found = "";
     foreach ($texts as $text) {
         if ($text === "") {
             continue;
         }
         if (preg_match('/new\s+Chart\s*\(|' . djs_charts_cdn_pattern(false) . '/i', $text)) {
-            $needed = "script";
-            break;
+            return "script";
         }
         if (preg_match('/\[djs-chart[\s\]]|data-djs-chart/i', $text)) {
-            $needed = "declarative";
+            $found = "declarative";
         }
     }
-
-    return $needed = (string) apply_filters("djs_charts_needed", $needed);
+    return $found;
 }
 
 /** <script>-Aufrufe von Chart.js bei jsDelivr, cdnjs oder unpkg (mit oder ohne Version). */
@@ -60,23 +85,75 @@ function djs_charts_cdn_pattern(bool $whole_tag = true): string {
     return $whole_tag ? '/<script\b[^>]*\bsrc\s*=\s*["\']' . $src . '["\'][^>]*>\s*<\/script>/i' : $src;
 }
 
+/** Meldet Skripte und Stylesheet an (einmal). $in_head: Chart.js ohne defer im <head>. */
+function djs_charts_register(bool $in_head = false): void {
+    if (wp_script_is("djs-charts", "registered")) {
+        return;
+    }
+    $args = $in_head ? false : ["strategy" => "defer", "in_footer" => true];
+    $file = "js/djs-charts.js";
+    $css  = "css/charts.css";
+
+    wp_register_script("chartjs", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/chartjs/chart.umd.min.js", [], DJS_CHARTJS_VERSION, $args);
+    // Tabellen und Beschriftungen liest der Zahlen-Baustein des Post-Types-Plugins in der Schreibweise der Seite
+    $deps = wp_script_is("djs-number", "registered") ? ["chartjs", "djs-number"] : ["chartjs"];
+    wp_register_script("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, $deps, (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
+    wp_register_style("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $css, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $css));
+}
+
+/**
+ * Laedt Chart.js und den Diagramm-Baustein in die Seite. Auch waehrend der Ausgabe aufrufbar:
+ * Der Shortcode und der Inhaltsfilter rufen es, sobald ein Diagramm tatsaechlich ausgegeben
+ * wird - Skripte am Seitenende nimmt WordPress bis wp_footer an. So laedt auch ein Diagramm,
+ * das die Vorpruefung nicht sehen konnte (do_shortcode() in einer Vorlage, Block-Vorlage).
+ */
+function djs_charts_load(bool $in_head = false): void {
+    if (is_admin()) {
+        return;
+    }
+    djs_charts_register($in_head);
+    wp_enqueue_script("chartjs");
+    wp_enqueue_script("djs-charts");
+    wp_enqueue_style("djs-charts");
+}
+
 function djs_charts_enqueue(): void {
     $needed = is_admin() ? "" : djs_charts_needed();
     if ($needed === "") {
         return;
     }
-    $in_head = $needed === "script";
-    $args    = $in_head ? false : ["strategy" => "defer", "in_footer" => true];
-    $file    = "js/djs-charts.js";
-    $css     = "css/charts.css";
-
-    wp_enqueue_script("chartjs", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . "js/chartjs/chart.umd.min.js", [], DJS_CHARTJS_VERSION, $args);
-    // Tabellen und Beschriftungen liest der Zahlen-Baustein des Post-Types-Plugins in der Schreibweise der Seite
-    $deps = wp_script_is("djs-number", "registered") ? ["chartjs", "djs-number"] : ["chartjs"];
-    wp_enqueue_script("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $file, $deps, (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $file), $args);
-    wp_enqueue_style("djs-charts", DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI . $css, [], (string) @filemtime(DJS_ANGULARJS_PLUGIN_ASSETS_PATH . $css));
+    if ($needed === "on-demand") {
+        // Nur das kleine Stylesheet schon im <head> (sonst kaeme es erst am Seitenende und das
+        // Diagramm stuende bis dahin ohne Hoehe da) - die Skripte erst, wenn ein Diagramm erscheint
+        djs_charts_register();
+        wp_enqueue_style("djs-charts");
+        return;
+    }
+    djs_charts_load($needed === "script");
 }
 add_action("wp_enqueue_scripts", "djs_charts_enqueue", 6);
+
+/**
+ * Landet der Text, der gerade entsteht, in der Seite? Nicht beim Erzeugen eines Anrisses (dort
+ * laeuft der Inhaltsfilter mit, Shortcodes sind entfernt), nicht im <head> (Plugins fuer
+ * Suchmaschinen-Angaben rendern den Inhalt dort nur fuer eine Beschreibung) und nicht im Feed.
+ */
+function djs_charts_is_output(): bool {
+    return !doing_filter("get_the_excerpt") && !doing_action("wp_head") && !is_feed();
+}
+
+/*
+ * Ein Diagramm wird ausgegeben, ohne dass die Skripte schon geladen sind (Liste mit vollem
+ * Beitragstext, <canvas data-djs-chart> von Hand): jetzt laden. Beim Erzeugen eines Anrisses
+ * und im <head> wird nichts ausgegeben, also auch nichts geladen (djs_charts_is_output()).
+ */
+function djs_charts_on_render($content) {
+    if (is_string($content) && stripos($content, "data-djs-chart") !== false && djs_charts_is_output()) {
+        djs_charts_load();
+    }
+    return $content;
+}
+add_filter("the_content", "djs_charts_on_render", 12);
 
 /* Chart.js liegt lokal bereit: der Aufruf beim CDN im Beitrag entfaellt (kein Abruf bei Dritten). */
 function djs_charts_strip_cdn($content) {
@@ -144,6 +221,11 @@ function djs_chart_shortcode($atts): string {
         "class"      => "",
         "id"         => "",
     ], $atts, "djs-chart");
+
+    // Jetzt wird wirklich ein Diagramm ausgegeben - Skripte laden, falls noch nicht geschehen
+    if (djs_charts_is_output()) {
+        djs_charts_load();
+    }
 
     $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "combo", "pie", "doughnut", "polar", "radar", "scatter", "bubble", "histogram"], true) ? strtolower($a["type"]) : "bar";
     $data = ["djs-chart" => $type];
