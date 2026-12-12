@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.14.0
+-   **Version:** 1.14.1
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -37,6 +37,10 @@ and get no security fixes. AngularJS runs `{{ ... }}` expressions and `ng-*` att
 
 Widgets with AngularJS on a multisite have to be saved once by a super admin after the update.
 Tests: `php tests/trust.test.php [path-to-wordpress]` (real WordPress files, no database).
+
+Customizer: settings in `wallstreet_pro_options` are registered with `option_setting()`
+(`functions/customizer/customizer-angularjs.php`), their default comes only from
+`plugin_setup_data.php`. Test: `php tests/customizer-defaults.test.php` (no WordPress).
 
 ## Charts
 
