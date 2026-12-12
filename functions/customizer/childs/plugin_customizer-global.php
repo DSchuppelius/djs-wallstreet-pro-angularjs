@@ -8,7 +8,7 @@
  * License Uri  : http://www.gnu.org/licenses/gpl.html
  */
 defined('ABSPATH') or die('Hm, Are you ok?');
-class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
+class Customizer_Wallstreet_Pro_AngularJS extends Plugin_AngularJS_Customizer {
     public function customize_register_panel($wp_customize) {
         $wp_customize->add_panel("angular_panel_settings", [
             "title" => esc_html__("AngularJS options", DJS_ANGULARJS_PLUGIN),
@@ -48,11 +48,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
     }
 
     private function register_angularcontrols($wp_customize) {
-        $wp_customize->add_setting($this->theme_options_name . "[angularjs_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angularjs_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angularjs_enabled]", [
@@ -63,11 +61,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "description" => esc_html__("If enabled the following and enabled features are also taken into account", DJS_ANGULARJS_PLUGIN),
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angularjs_always]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angularjs_always", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angularjs_always]", [
@@ -78,11 +74,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "description" => esc_html__("By default AngularJS is only loaded on pages whose content or widgets use it.", DJS_ANGULARJS_PLUGIN),
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angularjs_version]", [
-            "default" => '1.8.2',
+        $this->option_setting($wp_customize, "angularjs_version", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "djs_angularjs_sanitize_version",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angularjs_version]", [
@@ -96,11 +90,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angularjslocal_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angularjslocal_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angularjslocal_enabled]", [
@@ -110,11 +102,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angularjslocal]", [
-            "default" => strtolower(get_locale()),
+        $this->option_setting($wp_customize, "angularjslocal", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_text_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angularjslocal]", [
@@ -124,11 +114,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_animate_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angular_animate_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_animate_enabled]", [
@@ -138,11 +126,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_aria_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_aria_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_aria_enabled]", [
@@ -152,11 +138,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_cookies_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angular_cookies_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_cookies_enabled]", [
@@ -166,11 +150,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_loader_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_loader_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_loader_enabled]", [
@@ -180,11 +162,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_messages_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_messages_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_messages_enabled]", [
@@ -194,11 +174,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_message_format_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_message_format_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_message_format_enabled]", [
@@ -208,11 +186,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_mocks_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_mocks_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_mocks_enabled]", [
@@ -223,11 +199,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
         ]);
 
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_parse_ext_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_parse_ext_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_parse_ext_enabled]", [
@@ -237,11 +211,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_resource_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_resource_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_resource_enabled]", [
@@ -251,11 +223,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_route_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angular_route_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_route_enabled]", [
@@ -265,11 +235,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_sanitize_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_sanitize_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_sanitize_enabled]", [
@@ -279,11 +247,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_scenario_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_scenario_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_scenario_enabled]", [
@@ -294,11 +260,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "description" => esc_html__("Only in Version 1.2.32", DJS_ANGULARJS_PLUGIN),
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_touch_enabled]", [
-            "default" => false,
+        $this->option_setting($wp_customize, "angular_touch_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_touch_enabled]", [
@@ -308,11 +272,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             "priority" => 100,
         ]);
 
-        $wp_customize->add_setting($this->theme_options_name . "[angular_uibootstrap_enabled]", [
-            "default" => true,
+        $this->option_setting($wp_customize, "angular_uibootstrap_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[angular_uibootstrap_enabled]", [
@@ -324,11 +286,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
     }
     
     private function register_colorpickercontrols($wp_customize) {
-        $wp_customize->add_setting($this->theme_options_name . "[customcolor_enabled]", [
-            "default" => "#cccccc",
+        $this->option_setting($wp_customize, "customcolor_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_hex_color",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control(new WP_Customize_Color_Control($wp_customize, $this->theme_options_name . "[customcolor_enabled]", [
@@ -337,11 +297,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
             'settings' => $this->theme_options_name . '[customcolor_enabled]'
         ]));
 
-        $wp_customize->add_setting($this->theme_options_name . "[customtextcolor_enabled]", [
-            "default" => "#ffffff",
+        $this->option_setting($wp_customize, "customtextcolor_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_hex_color",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control(new WP_Customize_Color_Control($wp_customize, $this->theme_options_name . "[customtextcolor_enabled]", [
@@ -352,11 +310,9 @@ class Customizer_Wallstreet_Pro_AngularJS extends Plugin_Customizer {
     }
 
     private function register_symolicfontcontrols($wp_customize) {
-        $wp_customize->add_setting($this->theme_options_name . "[symbolfonts_enabled]", [
-            "default" => $this->is_djs_wallstreet_pro_theme,
+        $this->option_setting($wp_customize, "symbolfonts_enabled", [
             "capability" => "edit_theme_options",
             "sanitize_callback" => "sanitize_boolean_field",
-            "type" => "option",
         ]);
 
         $wp_customize->add_control($this->theme_options_name . "[symbolfonts_enabled]", [

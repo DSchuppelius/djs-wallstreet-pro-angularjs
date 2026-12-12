@@ -38,7 +38,8 @@ function angularjs_plugin_styles() {
         angularjs_plugin_enqueue_style("icon_font-faces",   "css/fonts/icon_font-faces.css");
     }
 
-    if($current_setup->get("customcolor_enabled") != "#cccccc" || $current_setup->get("customtextcolor_enabled") != "#ffffff") {
+    // Eigene Farben der festen Widgetleiste nur, wenn sie von der Vorgabe im Setup abweichen
+    if($current_setup->get("customcolor_enabled") != $current_setup->customcolor_enabled || $current_setup->get("customtextcolor_enabled") != $current_setup->customtextcolor_enabled) {
         add_action('wp_head', 'widget_colorsettings');
     }
 
@@ -185,11 +186,18 @@ function widget_colorsettings() {
     // Nur gueltige Hex-Farben: der Wert steht in einem <style>-Block
     $background = sanitize_hex_color((string) $current_setup->get("customcolor_enabled"));
     $text       = sanitize_hex_color((string) $current_setup->get("customtextcolor_enabled"));
-    if ((!$background || $background === "#cccccc") && (!$text || $text === "#ffffff")) {
+    // Steht eine Farbe auf ihrer Vorgabe (plugin_setup_data.php), gilt widget-area.css
+    if ($background === $current_setup->customcolor_enabled) {
+        $background = null;
+    }
+    if ($text === $current_setup->customtextcolor_enabled) {
+        $text = null;
+    }
+    if (!$background && !$text) {
         return;
     } ?>
 <style>
-<?php if ($background && $background !== "#cccccc") {
+<?php if ($background) {
     ?>.wallstreet.fixed-widget {
         background-color: <?php echo esc_html($background);
         ?>;
@@ -198,7 +206,7 @@ function widget_colorsettings() {
     <?php
 }
 
-if ($text && $text !== "#ffffff") {
+if ($text) {
 
     ?>.wallstreet.fixed-widget,
     .wallstreet.fixed-widget button,

@@ -27,6 +27,7 @@ if (defined('DJS_CORE_PLUGIN_CLASSES_PATH') && file_exists(DJS_CORE_PLUGIN_CLASS
     require_once(DJS_ANGULARJS_PLUGIN_FUNCTIONS_PATH . "plugin/plugin_setup.php");
 
     require_once(DJS_ANGULARJS_PLUGIN_FUNCTIONS_PATH . "customizer/plugin_customizer.php");
+    require_once(DJS_ANGULARJS_PLUGIN_FUNCTIONS_PATH . "customizer/customizer-angularjs.php");
     require_once(DJS_ANGULARJS_PLUGIN_FUNCTIONS_PATH . "customizer/childs/plugin_customizer-global.php");
 
     require_once(DJS_ANGULARJS_PLUGIN_FUNCTIONS_PATH . "scripts.php");

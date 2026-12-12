@@ -1,5 +1,19 @@
 ### Versionhistory
 
+#### Version 1.14.1:
+    1. Customizer defaults only from the setup: every setting in wallstreet_pro_options is
+       registered with option_setting() (functions/customizer/customizer-angularjs.php), which takes
+       the default from plugin_setup_data.php. Before, every registration brought its own copy of the
+       value (modules, version, locale, colors and symbol fonts of the widget bar) - the same values
+       so far, but a second place to keep in step. The theme sets the same defaults itself since
+       3.48.2; with an older theme or another theme they come from the plugin
+    2. Colors of the widget bar: functions/scripts.php compares the saved colors with the defaults
+       of the setup instead of its own copies of #cccccc and #ffffff; the output is the same
+    3. Test: tests/customizer-defaults.test.php - with the theme DJS-Wallstreet-Pro and with another
+       one every option comes from option_setting() with the value of the setup, switches have
+       true/false, the version is one of the choices; the colors are written only when they differ
+       from the defaults and are valid
+
 #### Version 1.14.0:
     1. Bodies in space: zoom for drawings with rotate or views, up to 800 %. The scale grows,
        texts and lines keep their size; the frame stays and cuts off what reaches beyond it
