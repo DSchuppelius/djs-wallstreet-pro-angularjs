@@ -1,5 +1,12 @@
 ### Versionhistory
 
+#### Version 1.15.0:
+    1. Charts: new attribute dashed for [djs-chart] / data-dashed - the named series (numbers or
+       names, like lines) run as a dashed line without points and without a filled area, for
+       comparison or estimated values next to the real ones. Lines only (line, area, radar and
+       the lines of a combo)
+    2. Test: series by number or name (tests/djs-charts.test.js)
+
 #### Version 1.14.2:
     1. Files are included with their full path (__DIR__). A bare file name is looked up in the
        current working directory first: WP-CLI run in the theme folder found the theme's files

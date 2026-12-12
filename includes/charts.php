@@ -102,7 +102,8 @@ add_filter("widget_block_content", "djs_charts_strip_cdn", 1);
  * Weitere Attribute: series, unit, stacked, x-title, y-title, log (y, x, xy), min, max, height
  * (z. B. "24rem"), class, id. Punktwolke/Blasen: x, sizes, x-key, size-key, x-unit, x-min, x-max,
  * trend, connect (Punkte zu einer Kurve verbinden). Kombi: lines (Nummern oder Namen der
- * Linien-Reihen), unit2 (eigene Achse rechts).
+ * Linien-Reihen), unit2 (eigene Achse rechts). Linien: dashed (Nummern oder Namen der Reihen,
+ * die gestrichelt laufen - Vergleichs- oder Schaetzwerte).
  * Histogramm: bins (Anzahl der Klassen oder feste Grenzen "0;10;100"), bin-width, log="x"
  * (logarithmische Klassen), x-unit.
  * Werte mit Komma als Dezimalzeichen mit ";" trennen.
@@ -129,6 +130,7 @@ function djs_chart_shortcode($atts): string {
         "x-unit"     => "",
         "unit2"      => "",
         "lines"      => "",
+        "dashed"     => "",
         "log"        => "",
         "min"        => "",
         "max"        => "",
@@ -145,7 +147,7 @@ function djs_chart_shortcode($atts): string {
 
     $type = in_array(strtolower($a["type"]), ["bar", "hbar", "line", "area", "combo", "pie", "doughnut", "polar", "radar", "scatter", "bubble", "histogram"], true) ? strtolower($a["type"]) : "bar";
     $data = ["djs-chart" => $type];
-    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit", "x", "sizes", "x-key", "size-key", "x-title", "y-title", "x-unit", "unit2", "lines", "min", "max", "x-min", "x-max", "bins", "bin-width"] as $key) {
+    foreach (["labels", "values", "series", "label-key", "value-keys", "table", "title", "unit", "x", "sizes", "x-key", "size-key", "x-title", "y-title", "x-unit", "unit2", "lines", "dashed", "min", "max", "x-min", "x-max", "bins", "bin-width"] as $key) {
         if ($a[$key] !== "") {
             // Der Editor macht aus Anfuehrungszeichen in Attributen typografische - fuer JSON zurueck
             $data[$key] = str_replace(["&#8220;", "&#8221;", "&#8243;", "“", "”", "″"], '"', $a[$key]);

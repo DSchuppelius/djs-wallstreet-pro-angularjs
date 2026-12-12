@@ -29,6 +29,8 @@
  *      data-min, data-max           Grenzen der Werteachse (data-x-min, data-x-max: Punktwolke)
  *      data-lines       combo: Reihen, die als Linie laufen - Nummern oder Namen (sonst die letzte)
  *      data-unit2       combo: Einheit der Linien; sie bekommen dann eine eigene Achse rechts
+ *      data-dashed      Reihen, die gestrichelt und ohne Flaeche laufen (Vergleichs- oder
+ *                       Schaetzwerte) - Nummern oder Namen; nur bei Linien (line, area, radar, combo)
  *    Punktwolke (scatter) und Blasen (bubble) - jeder Punkt hat x und y, Blasen dazu eine Groesse:
  *      data-x           x-Werte ("1;2;3" oder JSON); data-values sind die y-Werte
  *      data-sizes       Groessen der Blasen
@@ -387,6 +389,18 @@
         return value.split(value.indexOf(";") >= 0 ? ";" : ",").map(function (part) {
             return part.trim();
         });
+    }
+
+    // Welche Reihen nennt eine Angabe wie "2,Summe"? Nummern (ab 1) oder Namen -> { Index: true }
+    function chosen(wanted, series) {
+        var hits = {};
+        series.forEach(function (s, i) {
+            var hit = wanted.some(function (entry) {
+                return String(entry) === s.name || Number(entry) === i + 1;
+            });
+            if (hit) hits[i] = true;
+        });
+        return hits;
     }
 
     // Schreibt die Sprache der Seite Dezimalzahlen mit Komma (de: 1.234,5)?
@@ -914,15 +928,11 @@
         var lines = {};
         if (kind === "combo") {
             var wanted = list(el.dataset.lines);
-            data.series.forEach(function (s, i) {
-                var hit = wanted.length
-                    ? wanted.some(function (entry) {
-                          return String(entry) === s.name || Number(entry) === i + 1;
-                      })
-                    : data.series.length > 1 && i === data.series.length - 1;
-                if (hit) lines[i] = true;
-            });
+            if (wanted.length) lines = chosen(wanted, data.series);
+            else if (data.series.length > 1) lines[data.series.length - 1] = true;
         }
+        // Gestrichelte Reihen: Vergleichs- oder Schaetzwerte neben den eigentlichen
+        var dashed = chosen(list(el.dataset.dashed), data.series);
 
         var options = {
             // Die Hoehe gibt der Kasten .djs-chart__plot vor (CSS), nicht das Seitenverhaeltnis
@@ -999,6 +1009,13 @@
                         } else {
                             set.order = 1;
                         }
+                    }
+                    if (dashed[i] && (set.type === "line" || (!set.type && (type === "line" || type === "radar")))) {
+                        set.borderDash = [6, 4];
+                        set.borderWidth = 1.5;
+                        set.fill = false;
+                        set.pointRadius = 0;
+                        set.pointHoverRadius = 4;
                     }
                     return set;
                 }),
