@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.14.1
+-   **Version:** 1.14.2
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -41,6 +41,8 @@ Tests: `php tests/trust.test.php [path-to-wordpress]` (real WordPress files, no 
 Customizer: settings in `wallstreet_pro_options` are registered with `option_setting()`
 (`functions/customizer/customizer-angularjs.php`), their default comes only from
 `plugin_setup_data.php`. Test: `php tests/customizer-defaults.test.php` (no WordPress).
+
+`php tests/includes.test.php` fails on any `include`/`require` with a relative path.
 
 ## Charts
 
