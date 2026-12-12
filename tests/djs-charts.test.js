@@ -81,6 +81,24 @@ function samples() {
     return list;
 }
 
+// chosen aus djs-charts.js: welche Reihen nennt eine Angabe (lines, dashed)?
+function chosenOf(wanted, names) {
+    const source = SOURCE.slice(SOURCE.indexOf("function chosen("), SOURCE.indexOf("// Schreibt die Sprache der Seite"));
+    const context = {};
+    vm.createContext(context);
+    vm.runInContext(source + "; this.chosen = chosen;", context);
+    return Object.keys(context.chosen(wanted, names.map((name) => ({ name })))).map(Number);
+}
+
+test("Reihen nach Nummer oder Name (lines, dashed)", () => {
+    const names = ["Besucher", "Seitenaufrufe", "Mögliche Bots (Seitenaufrufe)"];
+    assert.deepEqual(chosenOf(["3"], names), [2]);
+    assert.deepEqual(chosenOf([3, "Besucher"], names), [0, 2]);
+    assert.deepEqual(chosenOf(["Mögliche Bots (Seitenaufrufe)"], names), [2]);
+    assert.deepEqual(chosenOf([], names), []);
+    assert.deepEqual(chosenOf(["0", "4", "Bots"], names), []);
+});
+
 test("Ohne den Zahlen-Baustein liest num wie vorher", () => {
     for (const lang of ["de-DE", "en-US", "fr-FR"]) {
         const num = reader(lang, false), old = before(lang);

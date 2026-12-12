@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.14.2
+-   **Version:** 1.15.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -74,8 +74,12 @@ Tests: `node --test "tests/*.test.js"`.
 
 Tables for `scatter`: `x | y1 | y2 ...` or `name | x | y`; for `bubble` the last column is the
 size (`name | x | y | size`). Further attributes: `series`, `stacked`, `log` (`y`, `x`, `xy`),
-`min`, `max`, `x-min`, `x-max`, `x-unit`, `sizes`, `x-key`, `size-key`, `lines`, `height`,
-`class`, `id`.
+`min`, `max`, `x-min`, `x-max`, `x-unit`, `sizes`, `x-key`, `size-key`, `lines`, `dashed`,
+`height`, `class`, `id`.
+
+`dashed="3"` draws the named series (numbers or names, like `lines`) as a dashed line without
+points and without a filled area - for comparison or estimated values next to the real ones.
+It applies to lines only (`line`, `area`, `radar` and the lines of a `combo`).
 
 `connect="1"` joins the points of a `scatter` to a curve and hides them - a line over an axis of
 numbers, with `log="x"` for example a frequency response.
