@@ -1,5 +1,15 @@
 ### Versionhistory
 
+#### Version 1.16.1:
+    1. Drawings and charts: muted text reaches 4.5:1 on the surface of the dark scheme. The note
+       under a drawing, the buttons to save it and to switch the view, the hint to drag it and
+       the note of a chart (failed, empty) were dimmed with opacity 0.55 to 0.75 - measured live
+       on the stair calculator 3.1 to 4.3:1. They now use the token of the theme
+       (--text-muted-share, 92 % without the theme, theme 3.63.11). The view buttons get a
+       stronger border on hover, the text alone hardly brightens any more
+    2. Tests: tests/muted-text.test.js - no fixed value below 92 % for text in assets/css, the
+       exceptions (disabled zoom step, the chart area while loading) with a reason
+
 #### Version 1.16.0:
     1. Charts: new filter djs_charts_shortcodes - other plugins add their own chart shortcodes
        (drawn with djs_chart_shortcode()) to the check that decides whether a page loads
