@@ -10,7 +10,8 @@ defined('ABSPATH') or die('Hm, Are you ok?');
  *
  * Diagramme mit Chart.js - lokal ausgeliefert (kein CDN) und im Aussehen des Themes
  * (assets/js/djs-charts.js). Geladen wird nur auf Seiten, die ein Diagramm enthalten:
- *   - Shortcode [djs-chart ...] oder <canvas data-djs-chart ...> (ohne eigenes Skript)
+ *   - Shortcode [djs-chart ...] oder <canvas data-djs-chart ...> (ohne eigenes Skript), auch
+ *     Shortcodes anderer Plugins, die damit zeichnen (Filter djs_charts_shortcodes)
  *   - Beitraege mit eigenem Skript (new Chart(...)); deren <script src=".../chart.js"> von einem
  *     CDN wird durch die lokale Datei ersetzt
  */
@@ -26,7 +27,8 @@ const DJS_CHARTJS_VERSION = "4.6.2";
  *                 data-djs-chart enthaelt: Listen zeigen Beitraege meist nur als Anriss, das
  *                 Diagramm erscheint dann gar nicht. Geladen wird erst, wenn eines ausgegeben
  *                 wird (djs_charts_load()) - die Skripte stehen am Seitenende, das reicht.
- * Eigene Faelle meldet der Filter "djs_charts_needed".
+ * Eigene Diagramm-Shortcodes meldet der Filter "djs_charts_shortcodes" (djs_charts_shortcodes()),
+ * andere eigene Faelle der Filter "djs_charts_needed".
  */
 function djs_charts_needed(): string {
     static $needed = null;
@@ -62,8 +64,28 @@ function djs_charts_needed(): string {
     return $needed = (string) apply_filters("djs_charts_needed", $needed);
 }
 
+/**
+ * Shortcodes, die ein Diagramm ausgeben (ueber djs_chart_shortcode()). Andere Plugins tragen
+ * ihre eigenen ueber den Filter "djs_charts_shortcodes" ein - dann gilt fuer sie dieselbe
+ * Unterscheidung zwischen Einzelseite und Liste wie fuer [djs-chart]. Ein eigener Filter
+ * "djs_charts_needed" kennt diese Unterscheidung nicht: So lud die Startseite Chart.js, weil ein
+ * gelisteter Beitrag ein Diagramm enthielt, das sie gar nicht ausgibt.
+ *
+ * @return string[]
+ */
+function djs_charts_shortcodes(): array {
+    $tags = ["djs-chart"];
+    foreach ((array) apply_filters("djs_charts_shortcodes", $tags) as $tag) {
+        if (is_string($tag) && preg_match('/^[^\s\[\]\/<>&"\']+$/', $tag)) {
+            $tags[] = $tag;
+        }
+    }
+    return array_values(array_unique($tags));
+}
+
 /** Diagramme in Texten: "" (keins), "declarative" oder "script" - siehe djs_charts_needed(). */
 function djs_charts_in_texts(array $texts): string {
+    $tags = implode("|", array_map(static fn(string $tag): string => preg_quote($tag, "/"), djs_charts_shortcodes()));
     $found = "";
     foreach ($texts as $text) {
         if ($text === "") {
@@ -72,7 +94,7 @@ function djs_charts_in_texts(array $texts): string {
         if (preg_match('/new\s+Chart\s*\(|' . djs_charts_cdn_pattern(false) . '/i', $text)) {
             return "script";
         }
-        if (preg_match('/\[djs-chart[\s\]]|data-djs-chart/i', $text)) {
+        if (preg_match('/\[(?:' . $tags . ')[\s\]\/]|data-djs-chart/i', $text)) {
             $found = "declarative";
         }
     }

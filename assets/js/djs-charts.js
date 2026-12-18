@@ -131,6 +131,26 @@
     var printing = false;
 
     var theme = null;
+
+    /* Alles, wovon readTheme() abhaengt, als kurzer Text - ohne Farben aufzuloesen. Das Theme
+       schaltet am <html> auch Klassen und Stile, die mit dem Aussehen der Diagramme nichts zu tun
+       haben (Ladeblende, Navigation, Schriftgroesse). Jedes Mal alle Farben ueber Hilfselemente
+       aufzuloesen und jedes Diagramm neu zu zeichnen, kostete auf jeder Seite Rechenzeit - auch
+       auf Seiten ohne ein einziges Diagramm. Die Werte der Variablen kommen hier noch ungerechnet
+       (z. B. light-dark(...)): Das Schema und die Systemeinstellung stehen deshalb mit darin. */
+    var VARIABLES = ["--color-base-content", "--color-base-100", "--color-primary", "--link-color"];
+    var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    function themeKey() {
+        var rootStyle = getComputedStyle(root);
+        var body = getComputedStyle(doc.body || root);
+        var key = [printing, darkQuery ? darkQuery.matches : "", rootStyle.colorScheme || "", body.colorScheme || "", body.color, body.fontFamily];
+        VARIABLES.forEach(function (name) {
+            key.push(body.getPropertyValue(name).trim());
+        });
+        return key.join("|");
+    }
+    var themeDrawn = "";
+
     function readTheme() {
         var dark = !printing && isDark();
         var body = getComputedStyle(doc.body || root);
@@ -154,6 +174,7 @@
     }
 
     function applyDefaults() {
+        themeDrawn = themeKey();
         var t = readTheme();
         var d = Chart.defaults;
         d.color = css(t.text, printing ? 1 : 0.82);
@@ -268,6 +289,7 @@
     }
     function repaintNow() {
         window.clearTimeout(repaintTimer);
+        if (themeKey() === themeDrawn) return;
         {
             var before = { color: Chart.defaults.color, border: Chart.defaults.borderColor };
             applyDefaults();
@@ -297,8 +319,8 @@
         }
     }
     new MutationObserver(repaint).observe(root, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
-    if (window.matchMedia) {
-        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+    if (darkQuery) {
+        darkQuery.addEventListener("change", repaint);
     }
 
     /* ---- Drucken ---------------------------------------------------------------

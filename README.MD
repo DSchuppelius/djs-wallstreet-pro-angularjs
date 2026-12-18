@@ -6,7 +6,7 @@
 ## Developing
 
 -   **Contributors:** DSchuppelius
--   **Version:** 1.15.1
+-   **Version:** 1.16.0
 -   **Requires at least:** 5.3
 -   **Tested up to:** 6.0
 -   **Requires PHP:** 5.6
@@ -89,6 +89,14 @@ and draws how many fall into each class. `bins` is the wanted number of classes 
 limits stay round) or a list of fixed limits (`bins="0;10;100;1000"`), `bin-width` a fixed
 width. `log="x"` makes the classes logarithmic (each one wider by the same factor, values above
 0 only), `log="y"` the counts.
+
+Chart.js is loaded only where a chart is on the page. Single posts, pages and widgets with a
+chart load it from the start; lists (home page, archives, search) only the small stylesheet, the
+scripts follow once a chart is actually put out. A shortcode of another plugin that draws with
+`djs_chart_shortcode()` is added to the filter `djs_charts_shortcodes`, then the same rules apply
+to it:
+
+    add_filter("djs_charts_shortcodes", fn(array $tags): array => [...$tags, "my_chart"]);
 
 ## Drawings
 
