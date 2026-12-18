@@ -33,6 +33,9 @@ const CHART   = 'Text [djs-chart type="bar" labels="A,B" values="1;2"] Text';
 const CANVAS  = '<canvas data-djs-chart="bar" data-labels="A,B" data-values="1;2"></canvas>';
 const OWN     = '<canvas id="c"></canvas><script>new Chart(document.getElementById("c"), {});</script>';
 const PLAIN   = "Nur Text ohne Diagramm.";
+// Shortcode eines anderen Plugins, der mit djs_chart_shortcode() zeichnet (wie [djs_stat_chart]
+// aus dem Extensions-Plugin) und sich ueber den Filter djs_charts_shortcodes meldet
+const FOREIGN = 'Text [stat-chart value="months"] Text';
 $cases = [
     "Einzelseite mit [djs-chart]"                  => ["singular" => true,  "posts" => [CHART],        "render" => ["content"], "start" => "footer", "end" => "footer"],
     "Einzelseite mit eigenem Skript"               => ["singular" => true,  "posts" => [OWN],          "render" => ["content"], "start" => "head",   "end" => "head"],
@@ -48,6 +51,13 @@ $cases = [
     "Liste, Widget und Beitrag mit Diagramm"       => ["singular" => false, "posts" => [CHART],        "render" => ["excerpt"], "widget" => CHART, "start" => "footer", "end" => "footer"],
     "Shortcode aus einer Vorlage (do_shortcode)"   => ["singular" => true,  "posts" => [PLAIN],        "render" => ["content", "template"], "start" => "", "end" => "footer"],
     "Feed"                                         => ["singular" => false, "posts" => [CHART],        "render" => ["content"], "feed" => true, "start" => "css", "end" => "css"],
+    "Liste, Beitrag gar nicht ausgegeben"          => ["singular" => false, "posts" => [PLAIN, CHART], "render" => [],          "start" => "css",    "end" => "css"],
+    "Einzelseite mit fremdem Diagramm-Shortcode"   => ["singular" => true,  "posts" => [FOREIGN],      "render" => ["content"], "tags" => ["stat-chart"], "start" => "footer", "end" => "footer"],
+    "Liste, fremder Shortcode nicht ausgegeben"    => ["singular" => false, "posts" => [PLAIN, FOREIGN], "render" => [],        "tags" => ["stat-chart"], "start" => "css",    "end" => "css"],
+    "Liste, fremder Shortcode als Anriss"          => ["singular" => false, "posts" => [FOREIGN],      "render" => ["excerpt"], "tags" => ["stat-chart"], "start" => "css",    "end" => "css"],
+    "Liste, fremder Shortcode mit vollem Text"     => ["singular" => false, "posts" => [FOREIGN],      "render" => ["content"], "tags" => ["stat-chart"], "start" => "css",    "end" => "footer"],
+    "Fremder Shortcode, Filter mit Unsinn"         => ["singular" => true,  "posts" => [FOREIGN],      "render" => ["content"], "tags" => ["", "a]b", "x/", 5, null, "stat-chart"], "start" => "footer", "end" => "footer"],
+    "Fremder Shortcode ohne Filter: laedt erst bei Ausgabe" => ["singular" => true, "posts" => [FOREIGN], "render" => ["content"], "tags" => [], "start" => "", "end" => "footer"],
 ];
 
 // ---------- Aufruf ohne Fall: jeden Fall in einem eigenen Prozess pruefen ----------
@@ -115,6 +125,10 @@ define("DJS_ANGULARJS_PLUGIN_ASSETS_PATH", dirname(__DIR__) . "/assets/");
 define("DJS_ANGULARJS_PLUGIN_ASSETS_PATH_URI", "https://example.org/assets/");
 require_once dirname(__DIR__) . "/includes/charts.php";
 add_filter("the_content", "do_shortcode", 11);
+if (isset($scene["tags"])) {
+    add_shortcode("stat-chart", static fn($atts): string => djs_chart_shortcode(["type" => "bar", "labels" => "A,B", "values" => "1;2"]));
+    add_filter("djs_charts_shortcodes", static fn(array $tags): array => array_merge($tags, $scene["tags"]));
+}
 
 /** "" | "css" | "footer" | "head" - was die Seite jetzt laden wuerde */
 function state(): string {

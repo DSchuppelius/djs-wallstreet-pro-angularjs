@@ -1,5 +1,27 @@
 ### Versionhistory
 
+#### Version 1.16.0:
+    1. Charts: new filter djs_charts_shortcodes - other plugins add their own chart shortcodes
+       (drawn with djs_chart_shortcode()) to the check that decides whether a page loads
+       Chart.js. The same rules as for [djs-chart] then apply to them: single posts, pages and
+       widgets load from the start, lists only once a chart is actually put out. Until now such
+       a plugin had to answer the filter djs_charts_needed itself, which knows nothing about
+       lists: the home page loaded Chart.js and djs-charts.js (about 85 kB compressed) because a
+       listed post contained [djs_stat_chart] - the post is not even shown on the home page
+    2. Charts: switching between light and dark no longer runs on every change of a class or
+       style at <html>. The theme switches several of them that have nothing to do with the
+       colors (loading screen, navigation, font size); each one read every color through helper
+       elements again and redrew every chart - 20 such changes on a page with six charts cost
+       about 2.5 s of main-thread time. Now a short key of everything the colors depend on
+       (scheme, system setting, text color, font, the color variables) is compared first; only a
+       real change reads the colors and redraws (0 redraws, 11 ms for the same 20 changes)
+    3. Tests: tests/charts-loading.test.php has 21 cases (new: a listed post that is not put out
+       at all, and a shortcode of another plugin registered through the filter - single view,
+       list not shown, as an excerpt, with the full text, junk in the filter, no filter);
+       tests/djs-charts-repaint.test.js runs the whole script in a mocked page and counts colour
+       reads and redraws (class noise, scheme switch, system setting with light-dark() variables,
+       other font or text color, printing)
+
 #### Version 1.15.1:
     1. Charts: lists (home page, archives, search) no longer load Chart.js just because one of the
        listed posts contains a [djs-chart]. Lists usually show posts as an excerpt, the chart is
