@@ -43,7 +43,8 @@
     margin: 0;
     padding: 2rem 0;
     text-align: center;
-    opacity: 0.75;
+    /* gedaempft wie im Theme (--text-muted-share), ohne das Theme 92 % - 0,75 gab 4,3:1 */
+    opacity: var(--text-muted-share, 92%);
 }
 
 .djs-chart.is-failed .djs-chart__plot,

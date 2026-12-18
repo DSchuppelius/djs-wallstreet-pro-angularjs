@@ -53,12 +53,15 @@
     font-weight: 400;
 }
 
+/* Gedaempfte Schrift (Hinweis, Speichern, Drehhinweis, Ansichten) wie im Theme: Token
+   --text-muted-share, ohne das Theme 92 %. Weniger hielt auf der Flaeche des dunklen Schemas die
+   4,5:1 nicht - live gemessen 0,75: 4,3:1, 0,7: 3,9:1, 0,55: 3,1:1 (tests/muted-text.test.js) */
 .djs-draw__note {
     margin: 0.5rem 0 0;
     font-size: 0.875rem;
     line-height: 1.4;
     text-align: center;
-    opacity: 0.75;
+    opacity: var(--text-muted-share, 92%);
 }
 
 .djs-draw__tools {
@@ -75,7 +78,7 @@
     font-size: 0.8125rem;
     text-decoration: underline;
     text-underline-offset: 0.15em;
-    opacity: 0.7;
+    opacity: var(--text-muted-share, 92%);
     cursor: pointer;
 }
 
@@ -108,7 +111,7 @@
     padding: 0.25rem 0.125rem;
     font-size: 0.8125rem;
     line-height: 1.5;
-    opacity: 0.55;
+    opacity: var(--text-muted-share, 92%);
 }
 
 .djs-draw__reset {
@@ -134,12 +137,14 @@
     font: inherit;
     font-size: 0.8125rem;
     line-height: 1.4;
-    opacity: 0.75;
+    opacity: var(--text-muted-share, 92%);
     cursor: pointer;
 }
 
+/* Beim Ueberfahren auch der Rand kraeftiger: die Schrift allein wird kaum heller */
 .djs-draw__view:hover,
 .djs-draw__view:focus-visible {
+    border-color: color-mix(in oklab, currentColor 45%, transparent);
     opacity: 1;
 }
 
