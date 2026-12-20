@@ -1,5 +1,12 @@
 ### Versionhistory
 
+#### Version 1.16.2:
+    1. Side bars (widget areas "Home right/left fixed-sidebar"): they are a page region of their
+       own with a name (<aside aria-label>). Until now their content belonged to no region at all,
+       a screen reader could not jump to it (axe "region", found live on every page that shows a
+       side bar). Look and behaviour stay the same
+    2. Tests: tests/side-bars.test.php
+
 #### Version 1.16.1:
     1. Drawings and charts: muted text reaches 4.5:1 on the surface of the dark scheme. The note
        under a drawing, the buttons to save it and to switch the view, the hint to drag it and

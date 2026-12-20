@@ -186,6 +186,12 @@ msgstr ""
 msgid "Toggle panel"
 msgstr ""
 
+msgid "Panel on the right edge"
+msgstr ""
+
+msgid "Panel on the left edge"
+msgstr ""
+
 #: includes/charts.php
 msgid "The data for this chart could not be loaded."
 msgstr ""
