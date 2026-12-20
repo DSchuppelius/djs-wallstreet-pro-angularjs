@@ -191,6 +191,12 @@ msgstr "Standardmäßig wird AngularJS nur auf Seiten geladen, deren Inhalt oder
 msgid "Toggle panel"
 msgstr "Leiste ein- oder ausklappen"
 
+msgid "Panel on the right edge"
+msgstr "Leiste am rechten Rand"
+
+msgid "Panel on the left edge"
+msgstr "Leiste am linken Rand"
+
 #: includes/charts.php
 msgid "The data for this chart could not be loaded."
 msgstr "Die Daten für dieses Diagramm konnten nicht geladen werden."

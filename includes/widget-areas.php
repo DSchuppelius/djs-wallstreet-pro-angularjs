@@ -86,16 +86,16 @@ document.addEventListener("click", function (event) {
 <?php }
 
     public function home_right_fixed() { ?>
-<div class="wallstreet fixed-widget right<?php echo is_front_page() ? " is-open" : ""; ?>">
+<aside class="wallstreet fixed-widget right<?php echo is_front_page() ? " is-open" : ""; ?>" aria-label="<?php esc_attr_e("Panel on the right edge", DJS_ANGULARJS_PLUGIN); ?>">
     <?php $this->toggle_button(); ?>
     <?php dynamic_sidebar('home_right_fixed'); ?>
-</div>
+</aside>
 <?php }
 
     public function home_left_fixed() { ?>
-<div class="wallstreet fixed-widget left<?php echo is_front_page() ? " is-open" : ""; ?>">
+<aside class="wallstreet fixed-widget left<?php echo is_front_page() ? " is-open" : ""; ?>" aria-label="<?php esc_attr_e("Panel on the left edge", DJS_ANGULARJS_PLUGIN); ?>">
     <?php dynamic_sidebar('home_left_fixed'); ?>
     <?php $this->toggle_button(); ?>
-</div>
+</aside>
 <?php }
 }
