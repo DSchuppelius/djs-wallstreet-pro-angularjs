@@ -1,5 +1,19 @@
 ### Versionhistory
 
+#### Version 1.17.0:
+    1. Charts in print: before printing, every chart is redrawn at most 660 px wide (as before)
+       and now also at most 240 px high. With the 22rem of the screen a chart was about 10 cm high
+       on paper and, being unbreakable, jumped to the next page as a whole - the calculator above
+       it would otherwise have fit on one sheet. Text keeps its size, only the plot gets flatter.
+       Horizontal bars with more than six rows keep their height (every row needs room for its
+       label), so do charts with a fixed aspect ratio. After printing the box gets its own width
+       and height back
+    2. Measured on 14 calculators with a chart on all seven sites (Chromium, A4, together with the
+       print view of theme 3.95.0): 4 more calculators fit on one page without a page break
+       (microwave time, gear development, gear steps, VM host)
+    3. Tests: tests/djs-charts-repaint.test.js (size while printing, own sizes restored, low box,
+       horizontal bars with 6 and 7 rows, fixed aspect ratio)
+
 #### Version 1.16.3:
     1. .htaccess: Git data, tests and command line scripts are no longer delivered by Apache (404).
        Before, .git/config could be read where the plugin is a Git working copy, and the tests

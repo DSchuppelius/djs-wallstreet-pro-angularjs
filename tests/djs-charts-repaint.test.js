@@ -14,6 +14,8 @@
  *    nichts aufloesen, nichts neu zeichnen.
  * 2. Schema-Wechsel (data-theme), Systemeinstellung (auch mit light-dark()-Variablen, deren Text
  *    gleich bleibt), andere Schrift und Ausdruck: neu lesen und neu zeichnen.
+ * 3. Ausdruck: Kasten hoechstens 660 px breit und 240 px hoch, danach wieder wie vorher. Liegende
+ *    Balken mit mehr als sechs Zeilen und Diagramme mit festem Seitenverhaeltnis behalten ihre Hoehe.
  */
 "use strict";
 
@@ -25,7 +27,7 @@ const vm = require("node:vm");
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "..", "assets", "js", "djs-charts.js"), "utf8");
 
-function page() {
+function page(extra = []) {
     const counts = { spans: 0, updates: 0 };
     const style = {
         root: { colorScheme: "light dark" },
@@ -99,7 +101,7 @@ function page() {
             elements: { bar: {}, line: {}, point: {}, arc: {} },
             datasets: {},
         },
-        instances: { 0: chart },
+        instances: Object.assign({ 0: chart }, ...extra.map((c, i) => ({ [i + 1]: c }))),
         register() {},
     };
     const context = {
@@ -219,4 +221,65 @@ test("Ausdruck: vorher und nachher neu zeichnen", () => {
     assert.equal(p.counts.updates, during, "waehrend des Drucks keine weitere Neuzeichnung ohne Aenderung");
     p.print("afterprint");
     assert.ok(p.counts.updates > during, "nach dem Druck");
+});
+
+// Diagramm mit Kasten fuer den Ausdruck: Breite und Hoehe am Bildschirm, Groesse beim Neuzeichnen
+function plotted({ width = 800, height = 352, style = {}, options = {}, labels = [] } = {}) {
+    const box = { clientWidth: width, clientHeight: height, style: { ...style } };
+    const chart = {
+        canvas: { parentNode: box },
+        config: { type: "bar", options: { scales: {} } },
+        data: { datasets: [], labels },
+        options: { maintainAspectRatio: false, ...options },
+        sizes: [],
+        update() {},
+        resize() {
+            this.sizes.push([box.style.width || "", box.style.height || ""]);
+        },
+        draw() {},
+    };
+    return { box, chart };
+}
+
+test("Ausdruck: Kasten hoechstens 660 px breit und 240 px hoch, danach wie vorher", () => {
+    const d = plotted();
+    const p = page([d.chart]);
+    p.print("beforeprint");
+    assert.deepEqual(d.chart.sizes.at(-1), ["660px", "240px"], "gezeichnet in der Groesse des Papiers");
+    p.print("afterprint");
+    assert.deepEqual(d.chart.sizes.at(-1), ["", ""], "danach wieder die Masse des Bildschirms");
+});
+
+test("Ausdruck: eigene Masse am Kasten kommen danach zurueck", () => {
+    const d = plotted({ style: { width: "90%", height: "30rem" } });
+    const p = page([d.chart]);
+    p.print("beforeprint");
+    assert.equal(d.box.style.height, "240px");
+    p.print("afterprint");
+    assert.deepEqual([d.box.style.width, d.box.style.height], ["90%", "30rem"]);
+});
+
+test("Ausdruck: niedriger Kasten bleibt, wie er ist", () => {
+    const d = plotted({ width: 500, height: 200 });
+    const p = page([d.chart]);
+    p.print("beforeprint");
+    assert.deepEqual(d.chart.sizes.at(-1), ["", ""]);
+});
+
+test("Ausdruck: liegende Balken behalten ihre Hoehe ab sieben Zeilen", () => {
+    const labels = (n) => Array.from({ length: n }, (_, i) => "Zeile " + i);
+    const viele = plotted({ options: { indexAxis: "y" }, labels: labels(7) });
+    const wenige = plotted({ options: { indexAxis: "y" }, labels: labels(6) });
+    const p = page([viele.chart, wenige.chart]);
+    p.print("beforeprint");
+    assert.equal(viele.box.style.height || "", "", "jede Zeile braucht Platz fuer ihre Beschriftung");
+    assert.equal(wenige.box.style.height, "240px");
+});
+
+test("Ausdruck: festes Seitenverhaeltnis bestimmt die Hoehe selbst", () => {
+    const d = plotted({ options: { maintainAspectRatio: true } });
+    const p = page([d.chart]);
+    p.print("beforeprint");
+    assert.equal(d.box.style.height || "", "");
+    assert.equal(d.box.style.width, "660px", "die Breite wird weiter begrenzt");
 });
