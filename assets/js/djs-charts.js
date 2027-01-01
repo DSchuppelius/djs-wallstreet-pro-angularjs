@@ -328,6 +328,13 @@
      * Papiers neu gezeichnet. Sonst verkleinert der Browser das Bild vom breiten Bildschirm auf
      * die Seite - Legende und Achsen schrumpfen mit und sind kaum zu lesen. Danach zurueck. */
     var PRINT_WIDTH = 660; // nutzbare Breite einer A4-/Letter-Seite in CSS-Pixeln (Rand 1,5 cm)
+    /* Und hoechstens so hoch: Mit den 22rem des Bildschirms war ein Diagramm auf Papier rund 10 cm
+       hoch und sprang als Ganzes auf die naechste Seite - der Rechner darueber passte sonst auf
+       eine. Die Schrift bleibt gleich gross, nur die Zeichenflaeche wird flacher. Liegende Balken
+       (indexAxis "y") mit mehr als sechs Zeilen brauchen ihre Hoehe fuer die Beschriftung jeder
+       Zeile, Diagramme mit festem Seitenverhaeltnis bestimmen ihre Hoehe selbst - beide bleiben,
+       wie sie sind. */
+    var PRINT_HEIGHT = 240;
     /* Chart.js zeichnet jede Aenderung erst im naechsten Bild (auch ohne Animation laeuft sie ueber
        dessen Taktgeber). Der Browser nimmt das Druckbild aber gleich nach "beforeprint" auf:
        den Taktgeber von Hand weiterdrehen, bis alles gezeichnet ist. */
@@ -357,15 +364,22 @@
         charts.forEach(function (chart) {
             var box = chart.canvas && chart.canvas.parentNode;
             if (!box) return;
-            // Chart.js misst den Kasten um die Zeichenflaeche aus: dessen Breite begrenzen
+            // Chart.js misst den Kasten um die Zeichenflaeche aus: dessen Breite und Hoehe begrenzen
             if (on) {
                 chart._djsWidth = box.style.width;
+                chart._djsHeight = box.style.height;
                 if (box.clientWidth > PRINT_WIDTH) box.style.width = PRINT_WIDTH + "px";
+                var rows = ((chart.data && chart.data.labels) || []).length;
+                if (box.clientHeight > PRINT_HEIGHT && chart.options.maintainAspectRatio === false && (chart.options.indexAxis !== "y" || rows <= 6)) {
+                    box.style.height = PRINT_HEIGHT + "px";
+                }
                 chart.options.devicePixelRatio = Math.max(window.devicePixelRatio || 1, 2);
                 chart.resize();
             } else {
                 box.style.width = chart._djsWidth || "";
+                box.style.height = chart._djsHeight || "";
                 delete chart._djsWidth;
+                delete chart._djsHeight;
                 chart.options.devicePixelRatio = undefined;
                 chart.resize();
                 chart.options.animation = chart._djsAnimation;
